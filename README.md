@@ -77,6 +77,7 @@ Its public plan locations can omit available VDM plans.
 * MassedCompute (`MASSEDCOMPUTE_API_KEY`)
 * Nebius
 * OCI
+* OctaSpace
 * Runpod
 * Seeweb
 * Vast AI
