@@ -55,6 +55,7 @@ def make_cpu(
     min_vcpu: int = 2,
     max_vcpu: int = 32,
     ram_per_vcpu: int = 2,
+    disk_per_vcpu: int = 10,
     price_per_vcpu: float = 0.03,
     data_centers: dict[str, str] | None = None,
 ) -> dict:
@@ -66,6 +67,7 @@ def make_cpu(
         "group": group,
         "vcpu": {"min": min_vcpu, "max": max_vcpu},
         "ramGbPerVcpu": ram_per_vcpu,
+        "maxContainerDiskGbPerVcpu": disk_per_vcpu,
         "price": {"securePerVcpu": price_per_vcpu, "serverlessPerVcpu": 0.036},
         "availability": "HIGH" if data_centers else "NONE",
         "dataCenters": [
@@ -253,6 +255,7 @@ class TestCpuItems:
                     id="cpu5m",
                     group="CPU5",
                     ram_per_vcpu=8,
+                    disk_per_vcpu=15,
                     price_per_vcpu=0.065,
                     data_centers={"EU-RO-1": "LOW", "US-KS-2": "NONE"},
                 ),
@@ -296,7 +299,6 @@ class TestCpuItems:
     @pytest.mark.parametrize(
         "cpu",
         [
-            pytest.param(make_cpu(group="CPU9"), id="unknown-disk-limit"),
             pytest.param(make_cpu(min_vcpu=4), id="below-min-vcpu"),
             pytest.param(make_cpu(price_per_vcpu=0), id="no-price"),
             pytest.param(make_cpu(data_centers={}), id="no-availability"),
