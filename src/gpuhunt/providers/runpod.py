@@ -29,12 +29,6 @@ logger = logging.getLogger(__name__)
 API_URL = "https://api.runpod.io/v2"
 TIMEOUT = 30
 MAX_WORKERS = 8
-# The CPU pod container disk limit is vCPU count x this value in GB. Pod creation rejects larger
-# disks, but the v2 catalog does not expose the limit, so it is hardcoded per CPU flavor group.
-CPU_DISK_LIMIT_PER_VCPU_BY_GROUP = {
-    "CPU3": 10,
-    "CPU5": 15,
-}
 NO_AVAILABILITY = "NONE"
 
 T = TypeVar("T")
@@ -285,10 +279,6 @@ def _make_cpu_items(cpu: dict, vcpu: int) -> list[CatalogItem]:
     price_per_vcpu = (cpu.get("price") or {}).get("securePerVcpu")
     if not price_per_vcpu:
         return []
-    disk_limit_per_vcpu = CPU_DISK_LIMIT_PER_VCPU_BY_GROUP.get(cpu["group"])
-    if disk_limit_per_vcpu is None:
-        logger.warning("Skipping Runpod CPU %s: unknown disk limit of %s", cpu["id"], cpu["group"])
-        return []
     memory = vcpu * cpu["ramGbPerVcpu"]
     return [
         CatalogItem(
@@ -303,8 +293,8 @@ def _make_cpu_items(cpu: dict, vcpu: int) -> list[CatalogItem]:
             gpu_name=None,
             gpu_memory=None,
             spot=False,
-            # The maximum container disk size
-            disk_size=float(vcpu * disk_limit_per_vcpu),
+            # The maximum container disk size, pod creation rejects larger disks
+            disk_size=float(vcpu * cpu["maxContainerDiskGbPerVcpu"]),
         )
         for dc in _available_data_centers(cpu)
     ]
