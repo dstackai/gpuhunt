@@ -197,6 +197,30 @@ class Catalog:
             items = list(heapq.merge(*[f.result() for f in completed], key=lambda i: i.price))
         return items
 
+    def load(self, version: str | None = None):
+        """
+        Fetch the catalogs of all offline providers from the S3 bucket. Thread-safe.
+
+        Args:
+            version: specific version of the catalogs to download. Applies to all providers.
+                If not specified, the latest version of each provider will be used
+
+        Raises:
+            GPUHuntError: if no provider could be loaded, or if any provider could not be
+                loaded at the requested `version`
+        """
+        with self._load_lock:
+            self._load(version)
+
+    def add_provider(self, provider: AbstractProvider):
+        """
+        Add provider for querying offers
+
+        Args:
+            provider: provider to add
+        """
+        self.providers.append(provider)
+
     def _reload_if_due(self) -> None:
         if not self._is_reload_due():
             return
@@ -229,21 +253,6 @@ class Catalog:
             self._load()
         except GPUHuntError:
             logger.warning("Failed to reload the catalog. Keeping the loaded catalog.")
-
-    def load(self, version: str | None = None):
-        """
-        Fetch the catalogs of all offline providers from the S3 bucket. Thread-safe.
-
-        Args:
-            version: specific version of the catalogs to download. Applies to all providers.
-                If not specified, the latest version of each provider will be used
-
-        Raises:
-            GPUHuntError: if no provider could be loaded, or if any provider could not be
-                loaded at the requested `version`
-        """
-        with self._load_lock:
-            self._load(version)
 
     def _load(self, version: str | None = None):
         base_url = _get_base_url()
@@ -308,15 +317,6 @@ class Catalog:
             with zip_file.open(f"{provider}.csv", "r") as csv_file:
                 items = list(storage.load(io.TextIOWrapper(csv_file, "utf-8"), provider=provider))
         return ProviderCatalog(version=version, items=items)
-
-    def add_provider(self, provider: AbstractProvider):
-        """
-        Add provider for querying offers
-
-        Args:
-            provider: provider to add
-        """
-        self.providers.append(provider)
 
     def _get_offline_provider_items(
         self, provider_name: str, query_filter: QueryFilter
