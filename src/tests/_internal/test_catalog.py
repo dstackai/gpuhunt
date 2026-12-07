@@ -243,6 +243,7 @@ class TestAutoReload:
 def loaded_stale_catalog() -> Catalog:
     catalog = Catalog(balance_resources=False)
     catalog.load()
+    assert catalog.loaded_at is not None
     catalog.loaded_at -= internal_catalog.RELOAD_INTERVAL + 1
     return catalog
 
