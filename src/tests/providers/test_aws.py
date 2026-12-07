@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from gpuhunt._internal.models import AcceleratorVendor
@@ -11,7 +13,7 @@ from gpuhunt.providers.aws import (
 
 
 def pricing_row(**kwargs) -> _PricingRow:
-    defaults = dict(
+    defaults: dict[str, Any] = dict(
         instance_name="g5.xlarge",
         location="us-east-1",
         price=1.006,

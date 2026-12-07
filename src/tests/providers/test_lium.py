@@ -1,4 +1,5 @@
 import copy
+from typing import Any
 
 import pytest
 import requests
@@ -10,7 +11,7 @@ from gpuhunt.providers.lium import NODES_URL, LiumProvider, get_dstack_gpu_name,
 # Recorded from https://lium.io/api/public/v1/nodes on 2026-09-10 (trimmed to four nodes).
 # `disk_free_gb` was added on 2026-10-15: the H200's is the reading from the PR review, the
 # others are illustrative.
-RECORDED_FEED = {
+RECORDED_FEED: dict[str, Any] = {
     "generated_at": "2026-09-10T07:37:02.247559Z",
     "count": 4,
     "nodes": [

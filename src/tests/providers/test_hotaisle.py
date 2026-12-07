@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 import requests
 
@@ -6,7 +8,7 @@ from gpuhunt.providers.hotaisle import API_URL, FLAG_BARE_METAL, HotAisleProvide
 VM_AVAILABLE_URL = f"{API_URL}/teams/test-team/virtual_machines/available/"
 BARE_METAL_AVAILABLE_URL = f"{API_URL}/teams/test-team/bare_metal/available/"
 
-AVAILABLE_VM = {
+AVAILABLE_VM: dict[str, Any] = {
     "OnDemandPrice": 199,
     "Specs": {
         "cpu_cores": 13,
@@ -17,7 +19,7 @@ AVAILABLE_VM = {
     },
 }
 
-AVAILABLE_BARE_METAL = {
+AVAILABLE_BARE_METAL: dict[str, Any] = {
     "Quantity": 1,
     "OnDemandPrice": 2712,
     "MinimumReservationMinutes": 480,

@@ -1,4 +1,5 @@
 import io
+from typing import Any
 
 import pytest
 
@@ -7,7 +8,7 @@ from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, CPUArchitec
 
 
 def catalog_item(**kwargs) -> CatalogItem:
-    defaults = dict(
+    defaults: dict[str, Any] = dict(
         provider="test",
         instance_name="test-instance",
         location="eu-west-1",

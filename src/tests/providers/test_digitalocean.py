@@ -1,4 +1,5 @@
 import copy
+from typing import Any
 
 import pytest
 
@@ -6,7 +7,7 @@ import gpuhunt._internal.catalog as internal_catalog
 from gpuhunt import Catalog
 from gpuhunt.providers.digitalocean import DigitalOceanProvider
 
-sizes_response = {
+sizes_response: dict[str, Any] = {
     "sizes": [
         {
             "slug": "s-1vcpu-512mb-10gb",
