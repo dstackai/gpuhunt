@@ -19,11 +19,12 @@ jobs:
     name: Collect AWS catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra aws
@@ -43,7 +44,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh aws
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-aws
           path: aws.csv
@@ -56,14 +57,15 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/login@v2
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
         with:
           creds: '{"clientId":"${{ secrets.AZURE_CLIENT_ID }}","clientSecret":"${{ secrets.AZURE_CLIENT_SECRET }}","subscriptionId":"${{ secrets.AZURE_SUBSCRIPTION_ID }}","tenantId":"${{ secrets.AZURE_TENANT_ID }}"}'
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra azure
@@ -82,7 +84,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh azure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-azure
           path: azure.csv
@@ -92,11 +94,12 @@ jobs:
     name: Collect Verda catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra verda
@@ -116,7 +119,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh verda
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-verda
           path: verda.csv
@@ -129,16 +132,17 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: 'projects/531508670106/locations/global/workloadIdentityPools/github-identity-pool/providers/github-id-provider'
           service_account: 'dstack-gpu-pricing-ci@dstack.iam.gserviceaccount.com'
           create_credentials_file: true
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra gcp
@@ -157,7 +161,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh gcp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-gcp
           path: gcp.csv
@@ -170,11 +174,12 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev
@@ -193,7 +198,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh lambdalabs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-lambdalabs
           path: lambdalabs.csv
@@ -203,11 +208,12 @@ jobs:
     name: Collect Nebius catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra nebius
@@ -230,7 +236,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh nebius
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-nebius
           path: nebius.csv
@@ -240,11 +246,12 @@ jobs:
     name: Collect OCI catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev --extra oci
@@ -267,7 +274,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh oci
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-oci
           path: oci.csv
@@ -277,11 +284,12 @@ jobs:
     name: Collect Runpod catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev
@@ -298,7 +306,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh runpod
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-runpod
           path: runpod.csv
@@ -308,11 +316,12 @@ jobs:
     name: Test Daytona integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -324,11 +333,12 @@ jobs:
     name: Test Runpod integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -340,11 +350,12 @@ jobs:
     name: Collect CloudRift catalog
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: |
           uv sync --extra dev
@@ -361,7 +372,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: .github/scripts/publish_catalog.sh cloudrift
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogs-cloudrift
           path: cloudrift.csv
@@ -372,11 +383,12 @@ jobs:
     name: Test Crusoe integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -390,11 +402,12 @@ jobs:
     name: Test DigitalOcean integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -406,11 +419,12 @@ jobs:
     name: Test Hot Aisle integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -423,11 +437,12 @@ jobs:
     name: Test JarvisLabs integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -439,11 +454,12 @@ jobs:
     name: Test Lium integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -453,11 +469,12 @@ jobs:
     name: Test MassedCompute integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -469,11 +486,12 @@ jobs:
     name: Test Seeweb integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -485,11 +503,12 @@ jobs:
     name: Test Vast.ai integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -499,11 +518,12 @@ jobs:
     name: Test Vultr integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run integrity tests
@@ -529,7 +549,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           # settings to prevent warnings when running uv without a repo checkout
@@ -537,7 +557,7 @@ jobs:
           ignore-empty-workdir: true
       - name: Install AWS CLI
         run: uv tool install awscli
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: catalogs-*
           merge-multiple: true
