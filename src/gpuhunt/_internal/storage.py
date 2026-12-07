@@ -80,7 +80,7 @@ def item_from_row(row: Mapping[str, str], *, provider: str) -> CatalogItem:
         spot=_load_required(row, "spot", _load_bool),
         disk_size=_load_optional(row, "disk_size", float),
         gpu_vendor=gpu_vendor,
-        flags=(row.get("flags") or "").split(),
+        flags=row["flags"].split() if row.get("flags") else [],
         cpu_arch=cpu_arch,
         provider_data=json.loads(row.get("provider_data") or "{}"),
     )

@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from gpuhunt._internal.constraints import KNOWN_AMD_GPUS
@@ -45,7 +47,7 @@ def test_query_filter_repr(query_filter: QueryFilter, expected: str):
 
 class TestCatalogItem:
     def make_item(self, **kwargs) -> CatalogItem:
-        defaults = dict(
+        defaults: dict[str, Any] = dict(
             provider="test",
             instance_name="test-instance",
             location="eu-west-1",

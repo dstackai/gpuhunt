@@ -53,9 +53,9 @@ verda = [
 all = ["gpuhunt[aws,azure,verda,gcp,nebius,oci]"]
 dev = [
     "pre-commit",
-    "pytest~=7.0",
+    "pytest~=9.2",
     "pytest-mock",
-    "pyright==1.1.403",  # Should match the pinned version in CI
+    "ty==1.1.0",
     "ruff==0.5.3",  # Should match .pre-commit-config.yaml
     "requests-mock",
 ]
@@ -77,8 +77,7 @@ ignore = [
 known-first-party = ["gpuhunt"]
 combine-as-imports = true
 
-[tool.pyright]
-typeCheckingMode = "standard"
+[tool.ty.src]
 include = [
-    "src/"
+    "src",
 ]
