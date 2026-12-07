@@ -160,6 +160,78 @@ class TestLoad:
 
         assert bucket.downloads == [("gcp", "2")]
 
+    def test_sets_download_timeout(self, bucket):
+        catalog = Catalog(auto_reload=False)
+        catalog.load()
+
+        assert bucket.requests
+        assert all(timeout == internal_catalog.DOWNLOAD_TIMEOUT for _, timeout in bucket.requests)
+
+
+class TestAutoReload:
+    def test_loads_on_first_query(self, bucket):
+        catalog = Catalog(balance_resources=False)
+
+        assert query_prices(catalog, "aws") == [1.0]
+
+    def test_raises_if_first_load_fails(self, bucket):
+        catalog = Catalog(balance_resources=False)
+        bucket.failing_providers.update(bucket.versions)
+
+        with pytest.raises(GPUHuntError):
+            catalog.query(provider="aws")
+
+    def test_reloads_stale_catalog(self, bucket):
+        catalog = loaded_stale_catalog()
+        bucket.versions["aws"] = "2"
+
+        assert query_prices(catalog, "aws") == [2.0]
+
+    def test_does_not_reload_fresh_catalog(self, bucket):
+        catalog = Catalog(balance_resources=False)
+        catalog.query(provider="aws")
+        bucket.requests.clear()
+        catalog.query(provider="aws")
+
+        assert bucket.requests == []
+
+    def test_queries_loaded_catalog_while_another_thread_reloads(self, bucket):
+        catalog = loaded_stale_catalog()
+        bucket.versions["aws"] = "2"
+        bucket.requests.clear()
+        # Holding the lock in this thread is equivalent to another thread reloading,
+        # since `query()` does not wait for the lock if a catalog is loaded
+        with catalog._load_lock:
+            assert query_prices(catalog, "aws") == [1.0]
+
+        assert bucket.requests == []
+
+    def test_keeps_loaded_catalog_if_reload_fails(self, bucket):
+        catalog = loaded_stale_catalog()
+        bucket.failing_providers.update(bucket.versions)
+
+        assert query_prices(catalog, "aws") == [1.0]
+
+    def test_does_not_retry_failed_reload_until_reload_interval(self, bucket):
+        catalog = loaded_stale_catalog()
+        bucket.failing_providers.update(bucket.versions)
+        catalog.query(provider="aws")
+        bucket.requests.clear()
+        catalog.query(provider="aws")
+
+        assert bucket.requests == []
+
+
+def loaded_stale_catalog() -> Catalog:
+    catalog = Catalog(balance_resources=False)
+    catalog.load()
+    catalog.loaded_at -= internal_catalog.RELOAD_INTERVAL + 1
+    return catalog
+
+
+def query_prices(catalog: Catalog, provider: str) -> list[float]:
+    return [item.price for item in catalog.query(provider=provider)]
+
 
 class FakeBucket:
     """Serves the v3 catalogs of the `aws` and `gcp` providers. The offer price in a
@@ -169,8 +241,10 @@ class FakeBucket:
         self.versions = {"aws": "1", "gcp": "1"}
         self.failing_providers: set[str] = set()
         self.downloads: list[tuple[str, str]] = []
+        self.requests: list[tuple[str, float | None]] = []
 
-    def urlopen(self, url: str) -> io.BytesIO:
+    def urlopen(self, url: str, timeout: float | None = None) -> io.BytesIO:
+        self.requests.append((url, timeout))
         provider, path = url.removeprefix(f"{internal_catalog.CATALOG_URL}/").split("/", 1)
         if provider in self.failing_providers:
             raise urllib.error.URLError(f"{provider} is unavailable")

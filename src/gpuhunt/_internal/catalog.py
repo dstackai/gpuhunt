@@ -47,6 +47,7 @@ ONLINE_PROVIDERS = [
     "vultr",
 ]
 RELOAD_INTERVAL = 15 * 60  # 15 minutes
+DOWNLOAD_TIMEOUT = 30  # seconds
 
 
 @dataclass
@@ -60,7 +61,9 @@ class Catalog:
         """
         Args:
             balance_resources: increase min resources to better match the chosen GPU
-            auto_reload: if `True`, the catalog will be automatically loaded from the S3 bucket every 4 hours
+            auto_reload: if `True`, `query()` loads the catalog from the S3 bucket on first use
+                and reloads it every `RELOAD_INTERVAL` seconds. While the loaded catalog is
+                being reloaded, concurrent queries use the loaded catalog instead of waiting
         """
         self.catalog: dict[str, ProviderCatalog] = {}
         self.loaded_at = None
@@ -68,6 +71,7 @@ class Catalog:
         self.balance_resources = balance_resources
         self.auto_reload = auto_reload
         self._load_lock = threading.Lock()
+        self._reload_attempted_at = float("-inf")
 
     def query(
         self,
@@ -125,14 +129,8 @@ class Catalog:
         Returns:
             list of matching offers
         """
-        if self.auto_reload and (
-            self.loaded_at is None or time.monotonic() - self.loaded_at > RELOAD_INTERVAL
-        ):
-            with self._load_lock:
-                if self.auto_reload and (
-                    self.loaded_at is None or time.monotonic() - self.loaded_at > RELOAD_INTERVAL
-                ):
-                    self._load()
+        if self.auto_reload:
+            self._reload_if_due()
 
         query_filter = QueryFilter(
             provider=[provider] if isinstance(provider, str) else provider,
@@ -199,6 +197,39 @@ class Catalog:
             items = list(heapq.merge(*[f.result() for f in completed], key=lambda i: i.price))
         return items
 
+    def _reload_if_due(self) -> None:
+        if not self._is_reload_due():
+            return
+        if self.loaded_at is None:
+            # There is nothing to query until the first load succeeds, so wait for it
+            with self._load_lock:
+                if self._is_reload_due():
+                    self._load()
+            return
+        # One thread reloads while the others query the loaded catalog
+        if not self._load_lock.acquire(blocking=False):
+            return
+        try:
+            if self._is_reload_due():
+                self._reload()
+        finally:
+            self._load_lock.release()
+
+    def _is_reload_due(self) -> bool:
+        if self.loaded_at is None:
+            return True
+        last_attempt_at = max(self.loaded_at, self._reload_attempted_at)
+        return time.monotonic() - last_attempt_at > RELOAD_INTERVAL
+
+    def _reload(self) -> None:
+        # Failed reloads are retried after `RELOAD_INTERVAL`, same as successful ones,
+        # so that an unavailable bucket does not slow down every query
+        self._reload_attempted_at = time.monotonic()
+        try:
+            self._load()
+        except GPUHuntError:
+            logger.warning("Failed to reload the catalog. Keeping the loaded catalog.")
+
     def load(self, version: str | None = None):
         """
         Fetch the catalogs of all offline providers from the S3 bucket. Thread-safe.
@@ -260,7 +291,9 @@ class Catalog:
             logger.debug("The %s catalog %s is up-to-date", provider, version)
             return None
         logger.debug("Downloading the %s catalog %s...", provider, version)
-        with urllib.request.urlopen(f"{base_url}/{provider}/{version}/catalog.zip") as f:
+        with urllib.request.urlopen(
+            f"{base_url}/{provider}/{version}/catalog.zip", timeout=DOWNLOAD_TIMEOUT
+        ) as f:
             data = f.read()
         with zipfile.ZipFile(io.BytesIO(data)) as zip_file:
             with zip_file.open(f"{provider}.csv", "r") as csv_file:
@@ -330,5 +363,5 @@ def _get_base_url() -> str:
 
 
 def _get_latest_version(base_url: str, provider: str) -> str:
-    with urllib.request.urlopen(f"{base_url}/{provider}/version") as f:
+    with urllib.request.urlopen(f"{base_url}/{provider}/version", timeout=DOWNLOAD_TIMEOUT) as f:
         return f.read().decode("utf-8").strip()
