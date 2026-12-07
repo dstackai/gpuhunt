@@ -1,10 +1,10 @@
 import logging
 import math
 import re
-from typing import cast
+from typing import NotRequired, cast
 
 import requests
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib, find_accelerators
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter

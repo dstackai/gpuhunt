@@ -289,7 +289,7 @@ class AWSProvider(OfflineProvider):
                     }
                 ],
                 InstanceTypes=list(instance_types),
-                StartTime=datetime.datetime.now(tz=datetime.timezone.utc),
+                StartTime=datetime.datetime.now(tz=datetime.UTC),
             )
 
             instance_prices = defaultdict(list)

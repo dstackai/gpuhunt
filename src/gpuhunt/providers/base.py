@@ -1,7 +1,6 @@
 import os
 from abc import ABC, abstractmethod
-
-from typing_extensions import Self
+from typing import Self
 
 from gpuhunt._internal.errors import MissingCredsError
 from gpuhunt._internal.models import CatalogItem, QueryFilter

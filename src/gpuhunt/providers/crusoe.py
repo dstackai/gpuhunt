@@ -121,7 +121,7 @@ class CrusoeProvider(OnlineProvider):
         return resp.json()["items"]
 
     def _request(self, method: str, path: str, params: dict | None = None) -> requests.Response:
-        dt = str(datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0))
+        dt = str(datetime.datetime.now(datetime.UTC).replace(microsecond=0))
         dt = dt.replace(" ", "T")
 
         query_string = ""
