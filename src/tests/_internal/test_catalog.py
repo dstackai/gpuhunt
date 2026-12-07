@@ -134,6 +134,24 @@ class TestLoad:
         assert prices(catalog, "aws") == [1.0]
         assert prices(catalog, "gcp") == [2.0]
 
+    def test_logs_network_error_without_traceback(self, bucket, caplog):
+        catalog = Catalog(auto_reload=False)
+        bucket.failing_providers.add("aws")
+        catalog.load()
+
+        [record] = [r for r in caplog.records if "aws" in r.getMessage()]
+        assert record.levelname == "WARNING"
+        assert record.exc_info is None
+
+    def test_logs_unexpected_error_with_traceback(self, bucket, caplog):
+        catalog = Catalog(auto_reload=False)
+        bucket.corrupt_providers.add("aws")
+        catalog.load()
+
+        [record] = [r for r in caplog.records if "aws" in r.getMessage()]
+        assert record.levelname == "ERROR"
+        assert record.exc_info is not None
+
     def test_raises_if_all_providers_fail(self, bucket):
         catalog = Catalog(auto_reload=False)
         bucket.failing_providers.update(bucket.versions)
@@ -240,6 +258,7 @@ class FakeBucket:
     def __init__(self) -> None:
         self.versions = {"aws": "1", "gcp": "1"}
         self.failing_providers: set[str] = set()
+        self.corrupt_providers: set[str] = set()
         self.downloads: list[tuple[str, str]] = []
         self.requests: list[tuple[str, float | None]] = []
 
@@ -252,6 +271,8 @@ class FakeBucket:
             return io.BytesIO(self.versions[provider].encode())
         version = path.removesuffix("/catalog.zip")
         self.downloads.append((provider, version))
+        if provider in self.corrupt_providers:
+            return io.BytesIO(b"not a zip")
         return io.BytesIO(catalog_zip(provider, price=float(version)))
 
 

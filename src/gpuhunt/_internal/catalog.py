@@ -263,10 +263,19 @@ class Catalog:
                 # loaded catalog would leave the caller with a mix of versions
                 if version is not None:
                     raise GPUHuntError(f"Failed to load {provider} catalog {version}") from e
-                logger.exception(
-                    "Failed to load %s catalog. Keeping the previously loaded catalog, if any.",
-                    provider,
-                )
+                if isinstance(e, OSError):
+                    # Network errors are expected, so a traceback would only add noise
+                    logger.warning(
+                        "Failed to load %s catalog: %r."
+                        " Keeping the previously loaded catalog, if any.",
+                        provider,
+                        e,
+                    )
+                else:
+                    logger.exception(
+                        "Failed to load %s catalog. Keeping the previously loaded catalog, if any.",
+                        provider,
+                    )
                 error = e
                 continue
             loaded_providers += 1
