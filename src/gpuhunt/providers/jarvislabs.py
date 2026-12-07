@@ -1,10 +1,10 @@
 import logging
 import os
-from typing import cast
+from typing import NotRequired, cast
 
 import requests
 from requests import Response
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env

@@ -3,10 +3,10 @@ import logging
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, cast
+from typing import Any, Literal, NotRequired, cast
 
 import requests
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import GPU_MEMORY_TOLERANCE, correct_gpu_memory_gib
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter

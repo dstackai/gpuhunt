@@ -1,10 +1,10 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import cast
+from typing import NotRequired, cast
 
 import requests
 from requests import RequestException
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter

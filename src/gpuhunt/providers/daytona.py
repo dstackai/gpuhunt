@@ -3,10 +3,10 @@ import math
 import os
 import threading
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any, NotRequired, cast
 
 import requests
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import TypedDict
 
 from gpuhunt import CatalogItem, QueryFilter
 from gpuhunt._internal.constraints import matches
