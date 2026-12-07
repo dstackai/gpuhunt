@@ -13,11 +13,12 @@ jobs:
     needs: [ quality-control ]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: 3.13
+          prune-cache: true
       - name: Build package
         run: |
           VERSION=${GITHUB_REF#refs/tags/}
