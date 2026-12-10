@@ -99,6 +99,7 @@ ACCOUNT_NOT_ENABLED_REGIONS = {
     "ap-southeast-7",
     "ca-west-1",
     "me-south-1",
+    "sa-west-1",
 }
 # An unreachable region endpoint would otherwise stall the collection for minutes: botocore
 # defaults to a 60 second connect timeout and 5 attempts. Connecting to a healthy endpoint takes
