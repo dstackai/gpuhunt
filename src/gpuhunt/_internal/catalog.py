@@ -37,6 +37,7 @@ ONLINE_PROVIDERS = [
     "crusoe",
     "daytona",
     "digitalocean",
+    "everxcloud",
     "hotaisle",
     "jarvislabs",
     "lium",
