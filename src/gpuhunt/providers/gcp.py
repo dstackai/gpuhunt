@@ -59,6 +59,9 @@ accelerator_limits = {
     ],
 }
 accelerator_counts = [1, 2, 4, 8, 16]
+# Predefined N1 families that GPUs can be attached to. Other `n1-` machine types include
+# the host VMs of TPUs, such as `n1-356-96-tpu`.
+gpu_n1_families = ("n1-standard-", "n1-highmem-", "n1-highcpu-")
 hours_in_month = 730  # according to GCP pricing
 multi_token_vm_families = ["a3-megagpu"]
 
@@ -301,7 +304,7 @@ class GCPProvider(OfflineProvider):
 
         n1_machine_types = defaultdict(list)
         for mt in machine_types:
-            if mt.instance_name.startswith("n1-"):
+            if mt.instance_name.startswith(gpu_n1_families):
                 n1_machine_types[mt.location].append(mt)
 
         machine_types_with_gpus: list[_MachineType] = []

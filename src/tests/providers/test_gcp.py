@@ -35,6 +35,8 @@ def offers(monkeypatch: pytest.MonkeyPatch) -> list[CatalogItem]:
                 ],
             ),
             gcp.compute_v1.MachineType(name="n2-standard-2", guest_cpus=2, memory_mb=8192),
+            gcp.compute_v1.MachineType(name="n1-standard-4", guest_cpus=4, memory_mb=15360),
+            gcp.compute_v1.MachineType(name="n1-356-96-tpu", guest_cpus=96, memory_mb=348160),
         ]
     )
     machine_types_client = Mock()
@@ -48,7 +50,13 @@ def offers(monkeypatch: pytest.MonkeyPatch) -> list[CatalogItem]:
     monkeypatch.setattr(
         gcp.compute_v1, "MachineTypesClient", Mock(return_value=machine_types_client)
     )
-    monkeypatch.setattr(gcp.compute_v1, "AcceleratorTypesClient", Mock())
+    accelerator_types_client = Mock()
+    accelerator_types_client.list.return_value = [
+        gcp.compute_v1.AcceleratorType(name="nvidia-tesla-t4")
+    ]
+    monkeypatch.setattr(
+        gcp.compute_v1, "AcceleratorTypesClient", Mock(return_value=accelerator_types_client)
+    )
     monkeypatch.setattr(gcp.compute_v1, "RegionsClient", Mock(return_value=regions_client))
     monkeypatch.setattr(gcp.billing_v1, "CloudCatalogClient", Mock(return_value=billing_client))
     monkeypatch.setattr(gcp, "_make_tpu_offers", Mock(return_value=[]))
@@ -86,6 +94,13 @@ class TestGet:
             assert offer.gpu_memory == gpu_memory
             assert offer.gpu_vendor == (AcceleratorVendor.NVIDIA if gpu_count else None)
 
+    def test_attaches_gpus_only_to_general_purpose_n1(self, offers):
+        assert {
+            (offer.instance_name, offer.gpu_name, offer.gpu_count)
+            for offer in offers
+            if offer.instance_name.startswith("n1-") and offer.gpu_count
+        } == {("n1-standard-4", "T4", 1), ("n1-standard-4", "T4", 2), ("n1-standard-4", "T4", 4)}
+
 
 class TestFilter:
     @pytest.mark.parametrize("spot", [False, True])
@@ -99,4 +114,5 @@ class TestFilter:
             "g4-standard-384",
             "g2-standard-4",
             "n2-standard-2",
+            "n1-standard-4",
         }
