@@ -41,6 +41,7 @@ ONLINE_PROVIDERS = [
     "jarvislabs",
     "lium",
     "massedcompute",
+    "nocthost",
     "runpod",
     "seeweb",
     "vastai",
