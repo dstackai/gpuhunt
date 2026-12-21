@@ -70,6 +70,9 @@ GPU_MAP = [
     ("RTX 4090", "RTX4090", AcceleratorVendor.NVIDIA),
     ("RTX 5090", "RTX5090", AcceleratorVendor.NVIDIA),
     ("RTX PRO 6000", "RTXPRO6000", AcceleratorVendor.NVIDIA),
+    ("A100", "A100", AcceleratorVendor.NVIDIA),
+    ("L40S", "L40S", AcceleratorVendor.NVIDIA),
+    ("V100", "V100", AcceleratorVendor.NVIDIA),
 ]
 
 
