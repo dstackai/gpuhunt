@@ -20,7 +20,7 @@ RETRY_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 _DEFAULT_LIMITS = httpx2.Limits(max_connections=100, max_keepalive_connections=20)
 # The urllib3 defaults.
 _MAX_BACKOFF = 120
-_MAX_RETRY_AFTER = 6 * 60 * 60
+_DEFAULT_MAX_RETRY_AFTER = 6 * 60 * 60
 
 T = TypeVar("T")
 
@@ -65,16 +65,19 @@ def retry(
     *,
     retries: int,
     backoff_factor: float,
-    sleep: Callable[[float], None] = time.sleep,
+    max_retry_after: float = _DEFAULT_MAX_RETRY_AFTER,
+    sleep: Callable[[float], None] | None = None,
 ) -> T:
     """
     Calls `func` and returns its result, calling it again up to `retries` times if it raises
     `httpx2.TransportError` or `httpx2.HTTPStatusError` with a status in `RETRY_STATUS_CODES`.
     `func` is expected to call `raise_for_status()`. Re-raises the last error when out of retries.
 
-    Waits as urllib3's `Retry` does: the response's `Retry-After` delay if it is positive (up to
-    six hours), otherwise nothing before the first retry and `backoff_factor * 2 ** (n - 1)`
-    seconds (up to two minutes) before the n-th consecutive retry after that.
+    Waits as urllib3's `Retry` does: the response's `Retry-After` delay if it is positive,
+    otherwise nothing before the first retry and `backoff_factor * 2 ** (n - 1)` seconds (up to
+    two minutes) before the n-th consecutive retry after that. Re-raises instead of waiting if
+    `Retry-After` exceeds `max_retry_after`, e.g. when the caller cannot wait that long.
+    `sleep` defaults to `time.sleep`.
 
     Wrap only what is safe to repeat.
     """
@@ -85,10 +88,13 @@ def retry(
         except (httpx2.TransportError, httpx2.HTTPStatusError) as e:
             if attempt >= retries or not _is_retryable(e):
                 raise
+            retry_after = _get_retry_after(e)
+            if retry_after is not None and retry_after > max_retry_after:
+                raise
             attempt += 1
-            delay = _get_retry_delay(e, attempt, backoff_factor)
+            delay = retry_after or _get_backoff(attempt, backoff_factor)
             logger.warning("Retrying in %.1fs (%d/%d) after %r", delay, attempt, retries, e)
-            sleep(delay)
+            (sleep or time.sleep)(delay)
 
 
 def _get_headers(headers: Mapping[str, str] | None) -> httpx2.Headers:
@@ -114,20 +120,10 @@ def _is_retryable(error: httpx2.TransportError | httpx2.HTTPStatusError) -> bool
     return True
 
 
-def _get_retry_delay(
-    error: httpx2.TransportError | httpx2.HTTPStatusError, attempt: int, backoff_factor: float
-) -> float:
-    if isinstance(error, httpx2.HTTPStatusError):
-        retry_after = _get_retry_after(error.response)
-        if retry_after:
-            return retry_after
-    if attempt <= 1:
-        return 0
-    return min(_MAX_BACKOFF, backoff_factor * 2 ** (attempt - 1))
-
-
-def _get_retry_after(response: httpx2.Response) -> float | None:
-    value = response.headers.get("Retry-After")
+def _get_retry_after(error: httpx2.TransportError | httpx2.HTTPStatusError) -> float | None:
+    if not isinstance(error, httpx2.HTTPStatusError):
+        return None
+    value = error.response.headers.get("Retry-After")
     if value is None:
         return None
     value = value.strip()
@@ -141,4 +137,10 @@ def _get_retry_after(response: httpx2.Response) -> float | None:
         if retry_at.tzinfo is None:
             retry_at = retry_at.replace(tzinfo=UTC)
         seconds = (retry_at - datetime.now(UTC)).total_seconds()
-    return min(max(seconds, 0.0), _MAX_RETRY_AFTER)
+    return max(seconds, 0.0)
+
+
+def _get_backoff(attempt: int, backoff_factor: float) -> float:
+    if attempt <= 1:
+        return 0
+    return min(_MAX_BACKOFF, backoff_factor * 2 ** (attempt - 1))

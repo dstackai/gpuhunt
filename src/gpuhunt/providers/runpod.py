@@ -360,7 +360,9 @@ class _Client:
             resp.raise_for_status()
             return resp
 
-        return retry(get, retries=3, backoff_factor=0.5).json()
+        # Offers are fetched while a dstack request or pipeline step waits, so give up instead of
+        # waiting out a rate limit longer than the usual backoff.
+        return retry(get, retries=3, backoff_factor=0.5, max_retry_after=5).json()
 
     def close(self) -> None:
         self._client.close()

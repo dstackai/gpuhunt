@@ -3,6 +3,7 @@ import pytest
 
 import gpuhunt._internal.catalog as internal_catalog
 from gpuhunt import Catalog
+from gpuhunt._internal import http as http_module
 from gpuhunt._internal.models import AcceleratorVendor, QueryFilter
 from gpuhunt.providers import runpod as runpod_module
 from gpuhunt.providers.runpod import API_URL, RunpodProvider
@@ -258,6 +259,18 @@ class TestGpuItems:
         api.failing_gpu_counts = {2}
         items = get(QueryFilter(min_gpu_count=1))
         assert {i.gpu_count for i in items} == {1, 3}
+
+    def test_does_not_wait_out_long_rate_limits(self, api, http_mock, monkeypatch):
+        sleeps: list[float] = []
+        monkeypatch.setattr(http_module.time, "sleep", sleeps.append)
+        api.gpus_by_count = {1: [make_gpu(max_count=3)], 3: [make_gpu(max_count=3)]}
+        http_mock.get(
+            f"{GPUS_URL}?count=2", status_code=429, headers={"Retry-After": "60"}, json={}
+        )
+        items = get(QueryFilter(min_gpu_count=1))
+        assert {i.gpu_count for i in items} == {1, 3}
+        assert [r["count"] for r in api.gpu_requests()] == ["1", "2", "3"]
+        assert sleeps == []
 
     def test_raises_if_all_requests_fail(self, api):
         api.failing_gpu_counts = {1}

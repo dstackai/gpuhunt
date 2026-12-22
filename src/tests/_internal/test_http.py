@@ -123,12 +123,29 @@ class TestRetry:
         _get_with_retry(retries=2, backoff_factor=1, sleeps=sleeps)
         assert sleeps == [0, 2]
 
-    def test_caps_retry_after(self, http_mock: HTTPMock):
-        response = {"status_code": 429, "headers": {"Retry-After": "86400"}}
+    def test_waits_for_retry_after_up_to_max(self, http_mock: HTTPMock):
+        response = {"status_code": 429, "headers": {"Retry-After": "5"}}
         http_mock.get(URL, response_list=[response, {"json": {}}])
         sleeps: list[float] = []
-        _get_with_retry(retries=1, backoff_factor=1, sleeps=sleeps)
-        assert sleeps == [6 * 60 * 60]
+        _get_with_retry(retries=1, backoff_factor=1, sleeps=sleeps, max_retry_after=5)
+        assert sleeps == [5]
+
+    @pytest.mark.parametrize(
+        ["retry_after", "max_retry_after"],
+        [("6", 5), ("86400", None)],
+    )
+    def test_raises_if_retry_after_exceeds_max(
+        self, http_mock: HTTPMock, retry_after: str, max_retry_after: float | None
+    ):
+        response = {"status_code": 429, "headers": {"Retry-After": retry_after}}
+        http_mock.get(URL, response_list=[response, {"json": {}}])
+        sleeps: list[float] = []
+        with pytest.raises(httpx2.HTTPStatusError):
+            _get_with_retry(
+                retries=1, backoff_factor=1, sleeps=sleeps, max_retry_after=max_retry_after
+            )
+        assert http_mock.call_count == 1
+        assert sleeps == []
 
     def test_caps_backoff(self, http_mock: HTTPMock):
         http_mock.get(URL, status_code=503)
@@ -138,14 +155,23 @@ class TestRetry:
         assert sleeps == [0, 4, 8, 16, 32, 64, 120, 120]
 
 
-def _get_with_retry(*, retries: int, backoff_factor: float, sleeps: list[float]) -> dict:
+def _get_with_retry(
+    *,
+    retries: int,
+    backoff_factor: float,
+    sleeps: list[float],
+    max_retry_after: float | None = None,
+) -> dict:
     def get() -> dict:
         response = client.get(URL)
         response.raise_for_status()
         return response.json()
 
+    kwargs = {} if max_retry_after is None else {"max_retry_after": max_retry_after}
     with HTTPClient(timeout=5) as client:
-        return retry(get, retries=retries, backoff_factor=backoff_factor, sleep=sleeps.append)
+        return retry(
+            get, retries=retries, backoff_factor=backoff_factor, sleep=sleeps.append, **kwargs
+        )
 
 
 def _echo_user_agent(request: httpx2.Request) -> httpx2.Response:
