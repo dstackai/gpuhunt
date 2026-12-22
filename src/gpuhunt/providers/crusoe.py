@@ -5,8 +5,9 @@ import hmac
 import logging
 from collections import defaultdict
 
-import requests
+import httpx2
 
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import (
     AcceleratorVendor,
     CatalogItem,
@@ -88,14 +89,14 @@ class CrusoeProvider(OnlineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        instance_types = self._get_instance_types()
+        with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            instance_types = self._get_instance_types(client)
+            # Note: capacities reflect hardware availability, not project quotas.
+            # Quota enforcement should be done on the dstack side via
+            # GET /projects/{project_id}/quotas, which returns per-instance-family
+            # quota with max/used/available fields.
+            capacities = self._get_capacities(client)
         type_specs = {t["product_name"]: t for t in instance_types}
-
-        # Note: capacities reflect hardware availability, not project quotas.
-        # Quota enforcement should be done on the dstack side via
-        # GET /projects/{project_id}/quotas, which returns per-instance-family
-        # quota with max/used/available fields.
-        capacities = self._get_capacities()
         available = _get_available_type_locations(capacities)
 
         offers: list[CatalogItem] = []
@@ -110,25 +111,22 @@ class CrusoeProvider(OnlineProvider):
 
         return sorted(offers, key=lambda i: i.price)
 
-    def _get_instance_types(self) -> list[dict]:
-        resp = self._request("GET", f"/projects/{self.project_id}/compute/vms/types")
+    def _get_instance_types(self, client: HTTPClient) -> list[dict]:
+        resp = self._request(client, "GET", f"/projects/{self.project_id}/compute/vms/types")
         resp.raise_for_status()
         return resp.json()["items"]
 
-    def _get_capacities(self) -> list[dict]:
-        resp = self._request("GET", "/capacities")
+    def _get_capacities(self, client: HTTPClient) -> list[dict]:
+        resp = self._request(client, "GET", "/capacities")
         resp.raise_for_status()
         return resp.json()["items"]
 
-    def _request(self, method: str, path: str, params: dict | None = None) -> requests.Response:
+    def _request(self, client: HTTPClient, method: str, path: str) -> httpx2.Response:
         dt = str(datetime.datetime.now(datetime.UTC).replace(microsecond=0))
         dt = dt.replace(" ", "T")
 
-        query_string = ""
-        if params:
-            query_string = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
-
-        payload = f"{API_VERSION}{path}\n{query_string}\n{method}\n{dt}\n"
+        # The signed payload includes the query string, which is empty for these requests.
+        payload = f"{API_VERSION}{path}\n\n{method}\n{dt}\n"
 
         decoded_secret = base64.urlsafe_b64decode(
             self.secret_key + "=" * (-len(self.secret_key) % 4)
@@ -142,7 +140,7 @@ class CrusoeProvider(OnlineProvider):
         }
 
         url = f"{API_URL}{API_VERSION}{path}"
-        return requests.request(method, url, headers=headers, params=params, timeout=TIMEOUT)
+        return client.request(method, url, headers=headers)
 
 
 def _get_cpu_arch(spec: dict) -> CPUArchitecture:

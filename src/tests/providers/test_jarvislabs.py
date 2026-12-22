@@ -245,13 +245,13 @@ def test_convert_response_skips_malformed_specs(caplog):
     assert "Skipping JarvisLabs CPU offer with incomplete specs" in caplog.text
 
 
-def test_fetch_offers(requests_mock):
-    requests_mock.get("https://api.jarvislabs.test/misc/server_meta", json=SERVER_META_RESPONSE)
+def test_fetch_offers(http_mock):
+    http_mock.get("https://api.jarvislabs.test/misc/server_meta", json=SERVER_META_RESPONSE)
 
     provider = JarvisLabsProvider(api_key="test-token", api_url="https://api.jarvislabs.test")
     offers = provider.fetch_offers()
 
-    assert requests_mock.last_request.headers["Authorization"] == "Bearer test-token"
+    assert http_mock.last_request.headers["Authorization"] == "Bearer test-token"
     assert len(offers) == 9
     assert all(o.disk_size is None for o in offers)
 
@@ -264,8 +264,8 @@ def test_fetch_offers(requests_mock):
     assert all(o.disk_size is None for o in offers)
 
 
-def test_catalog_query(requests_mock, monkeypatch):
-    requests_mock.get("https://api.jarvislabs.test/misc/server_meta", json=SERVER_META_RESPONSE)
+def test_catalog_query(http_mock, monkeypatch):
+    http_mock.get("https://api.jarvislabs.test/misc/server_meta", json=SERVER_META_RESPONSE)
     monkeypatch.setattr(internal_catalog, "ONLINE_PROVIDERS", ["jarvislabs"])
     monkeypatch.setattr(internal_catalog, "OFFLINE_PROVIDERS", [])
 

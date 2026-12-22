@@ -2,10 +2,10 @@ import logging
 import os
 from typing import NotRequired, cast
 
-import requests
-from requests import Response
+import httpx2
 from typing_extensions import TypedDict
 
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -68,13 +68,13 @@ class JarvisLabsProvider(OnlineProvider):
         response = self._make_request("GET", SERVER_META_PATH)
         return _make_offers(response.json())
 
-    def _make_request(self, method: str, path: str) -> Response:
-        response = requests.request(
-            method=method,
-            url=f"{self.api_url}{path}",
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            timeout=TIMEOUT,
-        )
+    def _make_request(self, method: str, path: str) -> httpx2.Response:
+        with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            response = client.request(
+                method,
+                f"{self.api_url}{path}",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
         response.raise_for_status()
         return response
 

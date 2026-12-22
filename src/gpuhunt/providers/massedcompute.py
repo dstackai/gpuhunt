@@ -2,8 +2,7 @@ import logging
 import re
 from typing import TypedDict
 
-import requests
-
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -70,11 +69,10 @@ class MassedComputeProvider(OnlineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        response = requests.get(
-            INVENTORY_URL,
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            timeout=30,
-        )
+        with HTTPClient(timeout=30, follow_redirects=True) as client:
+            response = client.get(
+                INVENTORY_URL, headers={"Authorization": f"Bearer {self.api_key}"}
+            )
         response.raise_for_status()
         inventory: dict[str, _InventoryItem] = response.json()["gpu_inventory"]
         offers = []

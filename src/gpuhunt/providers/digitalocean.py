@@ -1,9 +1,10 @@
 import logging
 import os
 
-import requests
+import httpx2
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib, get_gpu_vendor
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import CatalogItem, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -41,21 +42,20 @@ class DigitalOceanProvider(OnlineProvider):
         response = self._make_request("GET", url)
         return _make_offers(response)
 
-    def _make_request(self, method: str, url: str):
+    def _make_request(self, method: str, url: str) -> httpx2.Response:
         full_url = f"{self.api_url}{url}"
         params = {"per_page": 500}
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        response = requests.request(
-            method=method, url=full_url, params=params, headers=headers, timeout=30
-        )
+        with HTTPClient(timeout=30, follow_redirects=True) as client:
+            response = client.request(method, full_url, params=params, headers=headers)
         response.raise_for_status()
         return response
 
 
-def _make_offers(response) -> list[CatalogItem]:
+def _make_offers(response: httpx2.Response) -> list[CatalogItem]:
     data = response.json()
     offers: list[CatalogItem] = []
 

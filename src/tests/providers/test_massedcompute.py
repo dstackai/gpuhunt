@@ -3,7 +3,7 @@ from gpuhunt.providers.massedcompute import INVENTORY_URL, MassedComputeProvider
 
 
 class TestGet:
-    def test_available_products(self, requests_mock):
+    def test_available_products(self, http_mock):
         # Trimmed GET /gpu-inventory response. Capacity spans sites, while prices and
         # host resources are per VM, even when the VM has multiple GPUs.
         gpu = {
@@ -18,9 +18,8 @@ class TestGet:
             "price_cents_per_hour": 12,
             "specs": {"vcpu_count": 8, "memory_gib": 32, "storage_gb": 400},
         }
-        requests_mock.get(
+        http_mock.get(
             INVENTORY_URL,
-            request_headers={"Authorization": "Bearer test-key"},
             json={
                 "gpu_inventory": {
                     "gpu": {
@@ -42,6 +41,7 @@ class TestGet:
         )
 
         offers = MassedComputeProvider("test-key").get()
+        assert http_mock.last_request.headers["Authorization"] == "Bearer test-key"
 
         assert offers == [
             CatalogItem(
@@ -73,7 +73,7 @@ class TestGet:
             ),
         ]
 
-    def test_products_without_reported_gpu_memory(self, requests_mock):
+    def test_products_without_reported_gpu_memory(self, http_mock):
         inventory = {}
         for name, description in [
             ("gpu_1x_h100_nvl", "1x H100 NVL"),
@@ -88,7 +88,7 @@ class TestGet:
                 },
                 "capacity_available": 1,
             }
-        requests_mock.get(INVENTORY_URL, json={"gpu_inventory": inventory})
+        http_mock.get(INVENTORY_URL, json={"gpu_inventory": inventory})
 
         offers = MassedComputeProvider("test-key").get()
 

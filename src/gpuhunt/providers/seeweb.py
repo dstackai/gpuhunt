@@ -1,9 +1,8 @@
 import logging
 import re
 
-import requests
-
 from gpuhunt._internal.constraints import correct_gpu_memory_gib, find_accelerators
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -56,11 +55,8 @@ class SeewebProvider(OnlineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        response = requests.get(
-            f"{API_URL}/plans",
-            headers={"X-APITOKEN": self.token},
-            timeout=TIMEOUT,
-        )
+        with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            response = client.get(f"{API_URL}/plans", headers={"X-APITOKEN": self.token})
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict) or not isinstance(data.get("plans"), list):

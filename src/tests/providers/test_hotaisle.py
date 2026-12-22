@@ -1,7 +1,7 @@
 from typing import Any
 
+import httpx2
 import pytest
-import requests
 
 from gpuhunt.providers.hotaisle import API_URL, FLAG_BARE_METAL, HotAisleProvider
 
@@ -41,9 +41,9 @@ AVAILABLE_BARE_METAL: dict[str, Any] = {
 }
 
 
-def test_fetch_offers(requests_mock):
-    requests_mock.get(VM_AVAILABLE_URL, json=[AVAILABLE_VM])
-    requests_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
+def test_fetch_offers(http_mock):
+    http_mock.get(VM_AVAILABLE_URL, json=[AVAILABLE_VM])
+    http_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
     offers = HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()
     assert len(offers) == 1
     offer = offers[0]
@@ -56,12 +56,12 @@ def test_fetch_offers(requests_mock):
     assert offer.gpu_memory == 192
     assert offer.flags == []
     assert offer.provider_data == {"vm_specs": AVAILABLE_VM["Specs"]}
-    assert requests_mock.last_request.headers["Authorization"] == "Token test-key"
+    assert http_mock.last_request.headers["Authorization"] == "Token test-key"
 
 
-def test_fetch_offers_bare_metal(requests_mock):
-    requests_mock.get(VM_AVAILABLE_URL, text="null")
-    requests_mock.get(BARE_METAL_AVAILABLE_URL, json=[AVAILABLE_BARE_METAL])
+def test_fetch_offers_bare_metal(http_mock):
+    http_mock.get(VM_AVAILABLE_URL, text="null")
+    http_mock.get(BARE_METAL_AVAILABLE_URL, json=[AVAILABLE_BARE_METAL])
     offers = HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()
     assert len(offers) == 1
     offer = offers[0]
@@ -76,20 +76,20 @@ def test_fetch_offers_bare_metal(requests_mock):
     assert offer.provider_data == {"bare_metal_specs": AVAILABLE_BARE_METAL["Specs"]}
 
 
-def test_fetch_offers_skips_unknown_gpu(requests_mock):
+def test_fetch_offers_skips_unknown_gpu(http_mock):
     unknown_gpu_vm = {
         **AVAILABLE_VM,
         "Specs": {**AVAILABLE_VM["Specs"], "gpus": [{"count": 1, "model": "MI999X"}]},
     }
-    requests_mock.get(VM_AVAILABLE_URL, json=[unknown_gpu_vm, AVAILABLE_VM])
-    requests_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
+    http_mock.get(VM_AVAILABLE_URL, json=[unknown_gpu_vm, AVAILABLE_VM])
+    http_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
     offers = HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()
     assert [offer.instance_name for offer in offers] == ["vm-mi300x-1"]
 
 
-def test_fetch_offers_none_available(requests_mock):
-    requests_mock.get(VM_AVAILABLE_URL, text="null")
-    requests_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
+def test_fetch_offers_none_available(http_mock):
+    http_mock.get(VM_AVAILABLE_URL, text="null")
+    http_mock.get(BARE_METAL_AVAILABLE_URL, text="null")
     offers = HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()
     assert offers == []
 
@@ -103,17 +103,17 @@ def test_fetch_offers_none_available(requests_mock):
     ids=["bare-metal-fails", "vm-fails"],
 )
 def test_fetch_offers_one_kind_fails(
-    requests_mock, caplog, failing_url, working_url, working_item, expected_instance_name
+    http_mock, caplog, failing_url, working_url, working_item, expected_instance_name
 ):
-    requests_mock.get(failing_url, status_code=500)
-    requests_mock.get(working_url, json=[working_item])
+    http_mock.get(failing_url, status_code=500)
+    http_mock.get(working_url, json=[working_item])
     offers = HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()
     assert [offer.instance_name for offer in offers] == [expected_instance_name]
     assert [record.levelname for record in caplog.records] == ["ERROR"]
 
 
-def test_fetch_offers_all_kinds_fail(requests_mock):
-    requests_mock.get(VM_AVAILABLE_URL, status_code=500)
-    requests_mock.get(BARE_METAL_AVAILABLE_URL, status_code=500)
-    with pytest.raises(requests.HTTPError):
+def test_fetch_offers_all_kinds_fail(http_mock):
+    http_mock.get(VM_AVAILABLE_URL, status_code=500)
+    http_mock.get(BARE_METAL_AVAILABLE_URL, status_code=500)
+    with pytest.raises(httpx2.HTTPStatusError):
         HotAisleProvider(api_key="test-key", team_handle="test-team").fetch_offers()

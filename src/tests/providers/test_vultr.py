@@ -141,10 +141,10 @@ vdm_amd_plan = {
 }
 
 
-def test_fetch_offers(requests_mock):
+def test_fetch_offers(http_mock):
     # Mocking the responses for the API endpoints
-    requests_mock.get("https://api.vultr.com/v2/plans-metal?per_page=500", json=bare_metal)
-    requests_mock.get("https://api.vultr.com/v2/plans?type=all&per_page=500", json=vm_instances)
+    http_mock.get("https://api.vultr.com/v2/plans-metal?per_page=500", json=bare_metal)
+    http_mock.get("https://api.vultr.com/v2/plans?type=all&per_page=500", json=vm_instances)
 
     # Fetch offers and verify results
     assert len(fetch_offers()) == 5
@@ -159,21 +159,17 @@ def test_fetch_offers(requests_mock):
     assert len(catalog.query(provider=["vultr"], gpu_name="MI300X")) == 1
 
 
-def test_fetch_offers_skips_empty_locations(requests_mock):
+def test_fetch_offers_skips_empty_locations(http_mock):
     plan = {**vm_instances["plans"][0], "locations": ["ewr", "", "ord"]}
-    requests_mock.get(
-        "https://api.vultr.com/v2/plans-metal?per_page=500", json={"plans_metal": []}
-    )
-    requests_mock.get(
-        "https://api.vultr.com/v2/plans?type=all&per_page=500", json={"plans": [plan]}
-    )
+    http_mock.get("https://api.vultr.com/v2/plans-metal?per_page=500", json={"plans_metal": []})
+    http_mock.get("https://api.vultr.com/v2/plans?type=all&per_page=500", json={"plans": [plan]})
 
     assert [offer.location for offer in fetch_offers()] == ["ewr", "ord"]
 
 
 class TestFetchOffers:
-    def test_vdm_without_gpu_metadata(self, requests_mock):
-        _mock_plans(requests_mock, plans=[vdm_gpu_plan], plans_metal=[])
+    def test_vdm_without_gpu_metadata(self, http_mock):
+        _mock_plans(http_mock, plans=[vdm_gpu_plan], plans_metal=[])
 
         [offer] = fetch_offers()
 
@@ -189,20 +185,20 @@ class TestFetchOffers:
         assert offer.gpu_vendor == AcceleratorVendor.NVIDIA
         assert not offer.spot
 
-    def test_unknown_vdm_plan(self, requests_mock):
+    def test_unknown_vdm_plan(self, http_mock):
         plan = {**vdm_gpu_plan, "id": "vcg-a40-48c-240g-96vram"}
-        _mock_plans(requests_mock, plans=[plan], plans_metal=[])
+        _mock_plans(http_mock, plans=[plan], plans_metal=[])
 
         assert fetch_offers() == []
 
-    def test_vdm_amd_plan(self, requests_mock):
+    def test_vdm_amd_plan(self, http_mock):
         # Exercise metadata conversion independently of current availability.
         plan = {
             **vdm_amd_plan,
             "locations": ["ord"],
             "deploy_ondemand": True,
         }
-        _mock_plans(requests_mock, plans=[plan], plans_metal=[])
+        _mock_plans(http_mock, plans=[plan], plans_metal=[])
 
         [offer] = fetch_offers()
 
@@ -219,7 +215,7 @@ class TestFetchOffers:
             (bare_metal["plans_metal"][1], True),
         ],
     )
-    def test_on_demand_plans(self, requests_mock, plan, is_bare_metal):
+    def test_on_demand_plans(self, http_mock, plan, is_bare_metal):
         plan = {k: v for k, v in plan.items() if k != "deploy_ondemand"}
         plans = [
             {**plan, "locations": ["ewr"], "deploy_ondemand": True},
@@ -227,7 +223,7 @@ class TestFetchOffers:
             {**plan, "locations": ["blr"]},
         ]
         _mock_plans(
-            requests_mock,
+            http_mock,
             plans=[] if is_bare_metal else plans,
             plans_metal=plans if is_bare_metal else [],
         )
@@ -242,10 +238,10 @@ class TestFetchOffers:
         ],
     )
     def test_account_availability(
-        self, requests_mock, monkeypatch, public_locations, available_plans, expected_locations
+        self, http_mock, monkeypatch, public_locations, available_plans, expected_locations
     ):
         _mock_plans(
-            requests_mock,
+            http_mock,
             plans=[
                 *vm_instances["plans"],
                 cpu_plan,
@@ -258,15 +254,13 @@ class TestFetchOffers:
             offer for offer in VultrProvider().get() if offer.instance_name != vdm_gpu_plan["id"]
         ]
         monkeypatch.setenv("VULTR_API_KEY", "test-key")
-        requests_mock.get(
+        http_mock.get(
             "https://api.vultr.com/v2/regions?per_page=500",
-            request_headers={"Authorization": "Bearer test-key"},
             json={"regions": [{"id": "blr"}, {"id": "ord"}]},
         )
         for region in ("blr", "ord"):
-            requests_mock.get(
+            http_mock.get(
                 f"https://api.vultr.com/v2/regions/{region}/availability?type=vdm",
-                request_headers={"Authorization": "Bearer test-key"},
                 json={
                     "available_plans": available_plans if region == "blr" else [],
                     # VPC-only instances cannot provide the public IP expected by dstack.
@@ -275,6 +269,9 @@ class TestFetchOffers:
             )
 
         offers = VultrProvider.from_env().get()
+        region_requests = [r for r in http_mock.request_history if "/regions" in r.url.path]
+        assert region_requests
+        assert all(r.headers["Authorization"] == "Bearer test-key" for r in region_requests)
 
         assert [
             offer.location for offer in offers if offer.instance_name == vdm_gpu_plan["id"]
@@ -283,16 +280,16 @@ class TestFetchOffers:
             offer for offer in offers if offer.instance_name != vdm_gpu_plan["id"]
         ] == existing_offers
 
-    def test_account_availability_failure_preserves_existing_offers(self, requests_mock):
+    def test_account_availability_failure_preserves_existing_offers(self, http_mock):
         _mock_plans(
-            requests_mock,
+            http_mock,
             plans=[*vm_instances["plans"], cpu_plan, vdm_gpu_plan],
             plans_metal=bare_metal["plans_metal"],
         )
         existing_offers = [
             offer for offer in VultrProvider().get() if offer.instance_name != vdm_gpu_plan["id"]
         ]
-        requests_mock.get(
+        http_mock.get(
             "https://api.vultr.com/v2/regions/blr/availability?type=vdm", status_code=503
         )
 
@@ -345,10 +342,8 @@ class TestGetBareMetalPlans:
         assert offer.gpu_memory == plan["gpu_vram_gb"] / plan["gpu_count"]
 
 
-def _mock_plans(requests_mock, *, plans: list[dict], plans_metal: list[dict]) -> None:
-    requests_mock.get(
-        "https://api.vultr.com/v2/plans?type=all&per_page=500", json={"plans": plans}
-    )
-    requests_mock.get(
+def _mock_plans(http_mock, *, plans: list[dict], plans_metal: list[dict]) -> None:
+    http_mock.get("https://api.vultr.com/v2/plans?type=all&per_page=500", json={"plans": plans})
+    http_mock.get(
         "https://api.vultr.com/v2/plans-metal?per_page=500", json={"plans_metal": plans_metal}
     )

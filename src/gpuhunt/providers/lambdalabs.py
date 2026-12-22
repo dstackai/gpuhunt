@@ -1,9 +1,8 @@
 import logging
 import re
 
-from requests import Session
-
 from gpuhunt._internal.constraints import is_nvidia_superchip
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import (
     AcceleratorVendor,
     CatalogItem,
@@ -24,8 +23,7 @@ class LambdaLabsProvider(OfflineProvider):
     NAME = "lambdalabs"
 
     def __init__(self, token: str):
-        self.session = Session()
-        self.session.headers.update({"Authorization": f"Bearer {token}"})
+        self.token = token
 
     def get(
         self,
@@ -34,8 +32,9 @@ class LambdaLabsProvider(OfflineProvider):
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
         offers: list[CatalogItem] = []
-        regions = self.list_regions()
-        resp = self.session.get(INSTANCE_TYPES_URL, timeout=TIMEOUT)
+        with self._get_client() as client:
+            regions = _list_regions(client)
+            resp = client.get(INSTANCE_TYPES_URL)
         resp.raise_for_status()
         data = resp.json()["data"]
         for instance in data.values():
@@ -72,12 +71,24 @@ class LambdaLabsProvider(OfflineProvider):
         return sorted(offers, key=lambda i: i.price)
 
     def list_regions(self) -> list[str]:
-        resp = self.session.get(IMAGES_URL, timeout=TIMEOUT)
-        resp.raise_for_status()
-        regions = set()
-        for image in resp.json()["data"]:
-            regions.add(image["region"]["name"])
-        return sorted(regions)
+        with self._get_client() as client:
+            return _list_regions(client)
+
+    def _get_client(self) -> HTTPClient:
+        return HTTPClient(
+            headers={"Authorization": f"Bearer {self.token}"},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+        )
+
+
+def _list_regions(client: HTTPClient) -> list[str]:
+    resp = client.get(IMAGES_URL)
+    resp.raise_for_status()
+    regions = set()
+    for image in resp.json()["data"]:
+        regions.add(image["region"]["name"])
+    return sorted(regions)
 
 
 def _parse_description(v: str) -> tuple[int, str, float] | None:

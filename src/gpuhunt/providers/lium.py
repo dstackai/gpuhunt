@@ -3,10 +3,10 @@ import math
 import re
 from typing import NotRequired, cast
 
-import requests
 from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib, find_accelerators
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter
 from gpuhunt.providers.base import OnlineProvider
 
@@ -44,7 +44,8 @@ class LiumProvider(OnlineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        response = requests.get(NODES_URL, timeout=TIMEOUT)
+        with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            response = client.get(NODES_URL)
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict) or not isinstance(data.get("nodes"), list):

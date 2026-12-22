@@ -8,7 +8,6 @@ from typing import Annotated, TypeVar
 import oci
 from oci.identity.models import Region
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
-from requests import Session
 from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import (
@@ -18,6 +17,7 @@ from gpuhunt._internal.constraints import (
     is_nvidia_superchip,
 )
 from gpuhunt._internal.errors import ProviderError
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, CPUArchitecture, QueryFilter
 from gpuhunt._internal.utils import get_or_error, to_camel_case
 from gpuhunt.providers.base import OfflineProvider
@@ -68,7 +68,6 @@ class OCIProvider(OfflineProvider):
         self.api_client = oci.identity.IdentityClient(
             credentials if all(credentials.values()) else oci.config.from_file()
         )
-        self.cost_estimator = CostEstimator()
 
     def get(
         self,
@@ -76,8 +75,10 @@ class OCIProvider(OfflineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        shapes = self.cost_estimator.get_shapes()
-        products = self.cost_estimator.get_products()
+        with HTTPClient(timeout=COST_ESTIMATOR_REQUEST_TIMEOUT, follow_redirects=True) as client:
+            cost_estimator = CostEstimator(client)
+            shapes = cost_estimator.get_shapes()
+            products = cost_estimator.get_products()
         regions: list[Region] = get_or_error(
             self.api_client.list_regions(), "list_regions response"
         ).data
@@ -224,8 +225,8 @@ class CostEstimatorProductList(BaseModel):
 
 
 class CostEstimator:
-    def __init__(self):
-        self.session = Session()
+    def __init__(self, client: HTTPClient):
+        self.client = client
 
     def get_shapes(self) -> CostEstimatorShapeList:
         return self._get("shapes.json", CostEstimatorShapeList)
@@ -235,7 +236,7 @@ class CostEstimator:
 
     def _get(self, resource: str, ResponseModel: type[ResponseModelT]) -> ResponseModelT:
         url = COST_ESTIMATOR_URL_TEMPLATE.format(resource=resource)
-        resp = self.session.get(url, timeout=COST_ESTIMATOR_REQUEST_TIMEOUT)
+        resp = self.client.get(url)
         resp.raise_for_status()
         return ResponseModel.model_validate_json(resp.content)
 

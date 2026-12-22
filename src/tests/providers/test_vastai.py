@@ -33,20 +33,20 @@ def make_offer(**overrides) -> dict:
 
 
 class TestGet:
-    def test_keeps_fractional_memory(self, requests_mock):
-        requests_mock.post(bundles_url, json={"offers": [make_offer()]})
+    def test_keeps_fractional_memory(self, http_mock):
+        http_mock.post(bundles_url, json={"offers": [make_offer()]})
 
         offers = VastAIProvider().get()
 
         assert [offer.memory for offer in offers] == [0.98]
 
-    def test_skips_offers_with_less_than_one_cpu(self, requests_mock):
-        requests_mock.post(bundles_url, json={"offers": [make_offer(cpu_cores_effective=0.5)]})
+    def test_skips_offers_with_less_than_one_cpu(self, http_mock):
+        http_mock.post(bundles_url, json={"offers": [make_offer(cpu_cores_effective=0.5)]})
 
         assert VastAIProvider().get() == []
 
-    def test_skips_offers_without_memory(self, requests_mock):
-        requests_mock.post(bundles_url, json={"offers": [make_offer(cpu_ram=0)]})
+    def test_skips_offers_without_memory(self, http_mock):
+        http_mock.post(bundles_url, json={"offers": [make_offer(cpu_ram=0)]})
 
         assert VastAIProvider().get() == []
 
@@ -60,20 +60,20 @@ class TestGet:
     )
     def test_merges_extra_filters_keeping_stricter_bound(
         self,
-        requests_mock,
+        http_mock,
         min_cc: tuple[int, int] | None,
         max_cc: tuple[int, int] | None,
         expected: dict,
     ):
-        requests_mock.post(bundles_url, json={"offers": []})
+        http_mock.post(bundles_url, json={"offers": []})
         provider = VastAIProvider(extra_filters={"compute_cap": {"gte": 600}})
 
         provider.get(QueryFilter(min_compute_capability=min_cc, max_compute_capability=max_cc))
 
-        assert requests_mock.last_request.json()["compute_cap"] == expected
+        assert http_mock.last_request.json()["compute_cap"] == expected
 
-    def test_filters_offers_by_compute_cap(self, requests_mock):
-        requests_mock.post(
+    def test_filters_offers_by_compute_cap(self, http_mock):
+        http_mock.post(
             bundles_url,
             json={
                 "offers": [make_offer(id=1, compute_cap=750), make_offer(id=2, compute_cap=860)]
@@ -84,8 +84,8 @@ class TestGet:
 
         assert [offer.instance_name for offer in offers] == ["2"]
 
-    def test_lists_b300_pc_as_b300(self, requests_mock):
-        requests_mock.post(
+    def test_lists_b300_pc_as_b300(self, http_mock):
+        http_mock.post(
             bundles_url,
             json={
                 "offers": [
@@ -97,7 +97,7 @@ class TestGet:
 
         offers = VastAIProvider().get(QueryFilter(gpu_name=["B300"]))
 
-        assert requests_mock.last_request.json()["gpu_name"] == {"in": ["B300", "B300 PC"]}
+        assert http_mock.last_request.json()["gpu_name"] == {"in": ["B300", "B300 PC"]}
         assert [(o.instance_name, o.gpu_name, o.gpu_memory) for o in offers] == [
             ("1", "B300", 270.0),
             ("2", "B300", 270.0),
@@ -171,9 +171,9 @@ class TestGpuMemory:
         ],
     )
     def test_reported_vram_matches_exact_filters(
-        self, requests_mock, name, memory_mib, expected, warns, caplog, monkeypatch
+        self, http_mock, name, memory_mib, expected, warns, caplog, monkeypatch
     ):
-        requests_mock.post(
+        http_mock.post(
             bundles_url, json={"offers": [make_offer(gpu_name=name, gpu_ram=memory_mib)]}
         )
         monkeypatch.setattr(internal_catalog, "ONLINE_PROVIDERS", ["vastai"])
@@ -186,7 +186,7 @@ class TestGpuMemory:
             catalog.query(provider="vastai", min_gpu_memory=expected, max_gpu_memory=expected)
             == unfiltered
         )
-        assert requests_mock.last_request.json()["gpu_ram"] == pytest.approx(
+        assert http_mock.last_request.json()["gpu_ram"] == pytest.approx(
             {"gte": expected * 0.93 * 1024, "lte": expected * 1.07 * 1024}
         )
         assert bool(caplog.records) == warns

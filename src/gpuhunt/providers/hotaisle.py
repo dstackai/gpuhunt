@@ -1,10 +1,10 @@
 import logging
 from typing import TypedDict, cast
 
-import requests
-from requests import Response
+import httpx2
 
 from gpuhunt._internal.constraints import find_accelerators
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -46,27 +46,28 @@ class HotAisleProvider(OnlineProvider):
         endpoints = [("virtual_machines", False), ("bare_metal", True)]
         offers: list[CatalogItem] = []
         errors: list[Exception] = []
-        for endpoint, bare_metal in endpoints:
-            try:
-                response = self._make_request(
-                    "GET", f"/teams/{self.team_handle}/{endpoint}/available/"
-                )
-                offers += _make_offers(response, bare_metal=bare_metal)
-            except Exception as e:
-                logger.exception("Failed to fetch Hot Aisle %s offers", endpoint)
-                errors.append(e)
+        with HTTPClient(timeout=30, follow_redirects=True) as client:
+            for endpoint, bare_metal in endpoints:
+                try:
+                    response = self._make_request(
+                        client, "GET", f"/teams/{self.team_handle}/{endpoint}/available/"
+                    )
+                    offers += _make_offers(response, bare_metal=bare_metal)
+                except Exception as e:
+                    logger.exception("Failed to fetch Hot Aisle %s offers", endpoint)
+                    errors.append(e)
         if len(errors) == len(endpoints):
             raise errors[0]
         return offers
 
-    def _make_request(self, method: str, url: str) -> Response:
+    def _make_request(self, client: HTTPClient, method: str, url: str) -> httpx2.Response:
         full_url = f"{API_URL}{url}"
         headers = {
             "accept": "application/json",
             "Authorization": f"Token {self.api_key}",
         }
 
-        response = requests.request(method=method, url=full_url, headers=headers, timeout=30)
+        response = client.request(method, full_url, headers=headers)
         response.raise_for_status()
         return response
 
@@ -86,7 +87,7 @@ def get_gpu_memory(gpu_name: str) -> float | None:
     return None
 
 
-def _make_offers(response: Response, bare_metal: bool) -> list[CatalogItem]:
+def _make_offers(response: httpx2.Response, bare_metal: bool) -> list[CatalogItem]:
     # The API returns null instead of an empty list when nothing is available.
     data = response.json() or []
     offers: list[CatalogItem] = []

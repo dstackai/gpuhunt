@@ -1,8 +1,8 @@
 import copy
 from typing import Any
 
+import httpx2
 import pytest
-import requests
 
 from gpuhunt._internal.constraints import find_accelerators, matches
 from gpuhunt._internal.models import AcceleratorVendor, QueryFilter
@@ -111,8 +111,8 @@ def make_node(**overrides) -> dict:
 
 
 class TestGet:
-    def test_one_offer_per_rentable_gpu_count(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_one_offer_per_rentable_gpu_count(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
@@ -123,16 +123,16 @@ class TestGet:
         assert [o.gpu_count for o in h200] == [1, 2, 3, 4, 5]
         assert all(o.gpu_name == "H200" for o in h200)
 
-    def test_offers_sorted_by_price(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_offers_sorted_by_price(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
         prices = [o.price for o in offers]
         assert prices == sorted(prices)
 
-    def test_whole_node_offer(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_whole_node_offer(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
@@ -156,8 +156,8 @@ class TestGet:
             "rent_url": "https://lium.io/browse-pods/ebdfdbe2-875a-4caa-8eea-1ab5c2a763e1",
         }
 
-    def test_partial_rental_gets_proportional_resources(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_partial_rental_gets_proportional_resources(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
@@ -178,8 +178,8 @@ class TestGet:
         # The feed reports 140 GB for a 141 GB card; the known size wins.
         assert all(o.gpu_memory == 141 for o in h200.values())
 
-    def test_spot_tier(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_spot_tier(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
@@ -187,8 +187,8 @@ class TestGet:
         assert [o.instance_name for o in spot] == ["45af0308-a13c-497f-93ea-ab06144eee29"]
         assert spot[0].location == "us-mn"
 
-    def test_gpu_name_normalized(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_gpu_name_normalized(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
 
@@ -196,8 +196,8 @@ class TestGet:
         assert a100.gpu_name == "A100"
         assert a100.gpu_memory == 80
 
-    def test_skips_node_with_missing_fields(self, requests_mock, caplog):
-        requests_mock.get(
+    def test_skips_node_with_missing_fields(self, http_mock, caplog):
+        http_mock.get(
             NODES_URL,
             json={"nodes": [make_node(price_per_gpu_hour=None), make_node(gpu_model=None)]},
         )
@@ -206,21 +206,21 @@ class TestGet:
         assert "missing price_per_gpu_hour" in caplog.text
         assert "missing gpu_model" in caplog.text
 
-    def test_skips_node_without_location(self, requests_mock, caplog):
-        requests_mock.get(NODES_URL, json={"nodes": [make_node(country_code=None)]})
+    def test_skips_node_without_location(self, http_mock, caplog):
+        http_mock.get(NODES_URL, json={"nodes": [make_node(country_code=None)]})
 
         assert LiumProvider().get() == []
         assert "no location" in caplog.text
 
-    def test_location_without_region(self, requests_mock):
-        requests_mock.get(NODES_URL, json={"nodes": [make_node(region=None)]})
+    def test_location_without_region(self, http_mock):
+        http_mock.get(NODES_URL, json={"nodes": [make_node(region=None)]})
 
         offers = LiumProvider().get()
 
         assert [o.location for o in offers] == ["us"]
 
-    def test_skips_node_when_fewer_gpus_free_than_min_order(self, requests_mock):
-        requests_mock.get(
+    def test_skips_node_when_fewer_gpus_free_than_min_order(self, http_mock):
+        http_mock.get(
             NODES_URL,
             json={
                 "nodes": [make_node(gpu_count=8, available_gpu_count=3, min_rentable_gpu_count=4)]
@@ -229,8 +229,8 @@ class TestGet:
 
         assert LiumProvider().get() == []
 
-    def test_missing_min_rentable_offers_whole_node_only(self, requests_mock):
-        requests_mock.get(
+    def test_missing_min_rentable_offers_whole_node_only(self, http_mock):
+        http_mock.get(
             NODES_URL,
             json={
                 "nodes": [
@@ -243,8 +243,8 @@ class TestGet:
 
         assert [o.gpu_count for o in offers] == [2]
 
-    def test_missing_min_rentable_on_partly_rented_node_is_skipped(self, requests_mock):
-        requests_mock.get(
+    def test_missing_min_rentable_on_partly_rented_node_is_skipped(self, http_mock):
+        http_mock.get(
             NODES_URL,
             json={
                 "nodes": [
@@ -255,8 +255,8 @@ class TestGet:
 
         assert LiumProvider().get() == []
 
-    def test_small_host_keeps_minimum_reserve(self, requests_mock):
-        requests_mock.get(
+    def test_small_host_keeps_minimum_reserve(self, http_mock):
+        http_mock.get(
             NODES_URL,
             json={
                 "nodes": [
@@ -272,32 +272,32 @@ class TestGet:
         assert [o.memory for o in offers] == [5, 11]  # (15.5 - 4) / 2 per GPU, rounded down
 
     @pytest.mark.parametrize("disk_free_gb", [None, 0, -5, "100", True], ids=repr)
-    def test_skips_node_without_free_disk(self, requests_mock, disk_free_gb):
+    def test_skips_node_without_free_disk(self, http_mock, disk_free_gb):
         # disk_size=None would let the offer through every disk filter
-        requests_mock.get(NODES_URL, json={"nodes": [make_node(disk_free_gb=disk_free_gb)]})
+        http_mock.get(NODES_URL, json={"nodes": [make_node(disk_free_gb=disk_free_gb)]})
 
         assert LiumProvider().get() == []
 
-    def test_skips_node_missing_free_disk(self, requests_mock):
+    def test_skips_node_missing_free_disk(self, http_mock):
         node = make_node()
         del node["disk_free_gb"]
-        requests_mock.get(NODES_URL, json={"nodes": [node]})
+        http_mock.get(NODES_URL, json={"nodes": [node]})
 
         assert LiumProvider().get() == []
 
-    def test_skips_offers_whose_disk_quotas_round_to_zero(self, requests_mock):
+    def test_skips_offers_whose_disk_quotas_round_to_zero(self, http_mock):
         node = make_node(
             gpu_count=2, available_gpu_count=2, min_rentable_gpu_count=1, disk_free_gb=6
         )
-        requests_mock.get(NODES_URL, json={"nodes": [node]})
+        http_mock.get(NODES_URL, json={"nodes": [node]})
 
         offers = LiumProvider().get()
 
         # 1 GPU: int(5.5 / 2 / 3) = 0, skipped; 2 GPUs: int(5.5 / 3) = 1
         assert [(o.gpu_count, o.disk_size) for o in offers] == [(2, 1)]
 
-    def test_disk_filter_uses_the_pod_quota(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_disk_filter_uses_the_pod_quota(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
         h200 = [o for o in offers if o.instance_name == "f092246d-5704-4c9e-b57f-7c0710a06deb"]
@@ -308,8 +308,8 @@ class TestGet:
         assert matches(h200[0], QueryFilter(min_disk_size=61))
         assert matches(h200[1], QueryFilter(min_disk_size=122))  # 2 GPUs: int(366.6 / 3)
 
-    def test_memory_filter_boundary(self, requests_mock, feed):
-        requests_mock.get(NODES_URL, json=feed)
+    def test_memory_filter_boundary(self, http_mock, feed):
+        http_mock.get(NODES_URL, json=feed)
 
         offers = LiumProvider().get()
         h200 = [o for o in offers if o.instance_name == "f092246d-5704-4c9e-b57f-7c0710a06deb"]
@@ -318,34 +318,32 @@ class TestGet:
         assert matches(h200[0], QueryFilter(min_memory=249))
         assert not matches(h200[0], QueryFilter(min_memory=249.1))
 
-    def test_skips_unknown_gpu_model(self, requests_mock, caplog):
-        requests_mock.get(
-            NODES_URL, json={"nodes": [make_node(gpu_model="RTX 4090 D"), make_node()]}
-        )
+    def test_skips_unknown_gpu_model(self, http_mock, caplog):
+        http_mock.get(NODES_URL, json={"nodes": [make_node(gpu_model="RTX 4090 D"), make_node()]})
 
         offers = LiumProvider().get()
 
         assert [o.gpu_name for o in offers] == ["RTX5090"]
         assert "unknown gpu_model 'RTX 4090 D'" in caplog.text
 
-    def test_skips_malformed_nodes(self, requests_mock, caplog):
-        requests_mock.get(NODES_URL, json={"nodes": ["not a node", make_node()]})
+    def test_skips_malformed_nodes(self, http_mock, caplog):
+        http_mock.get(NODES_URL, json={"nodes": ["not a node", make_node()]})
 
         offers = LiumProvider().get()
 
         assert len(offers) == 1
         assert "malformed" in caplog.text
 
-    def test_unexpected_response_is_rejected(self, requests_mock):
-        requests_mock.get(NODES_URL, json={"nodes": {}})
+    def test_unexpected_response_is_rejected(self, http_mock):
+        http_mock.get(NODES_URL, json={"nodes": {}})
 
         with pytest.raises(ValueError, match="Unexpected response"):
             LiumProvider().get()
 
-    def test_http_error_is_propagated(self, requests_mock):
-        requests_mock.get(NODES_URL, status_code=503)
+    def test_http_error_is_propagated(self, http_mock):
+        http_mock.get(NODES_URL, status_code=503)
 
-        with pytest.raises(requests.HTTPError):
+        with pytest.raises(httpx2.HTTPStatusError):
             LiumProvider().get()
 
 
@@ -410,11 +408,11 @@ class TestGpuMemory:
         ],
     )
     def test_normalizes_reported_capacity(
-        self, requests_mock, label, reported, expected, warns, caplog
+        self, http_mock, label, reported, expected, warns, caplog
     ):
         node = copy.deepcopy(RECORDED_FEED["nodes"][0])
         node.update(gpu_model=label, gpu_memory_gb=reported)
-        requests_mock.get(NODES_URL, json={"nodes": [node]})
+        http_mock.get(NODES_URL, json={"nodes": [node]})
         offers = LiumProvider().get()
         assert offers and {offer.gpu_memory for offer in offers} == {expected}
         assert bool(caplog.records) == warns

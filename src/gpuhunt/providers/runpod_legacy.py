@@ -2,11 +2,11 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import NotRequired, cast
 
-import requests
-from requests import RequestException
+import httpx2
 from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
 from gpuhunt.providers.base import OfflineProvider
 from gpuhunt.providers.runpod import _get_gpu_name
@@ -67,7 +67,8 @@ class RunpodLegacyOfflineProvider(OfflineProvider):
         for future in futures:
             try:
                 pods_by_query.append(future.result())
-            except RequestException as e:
+            # ValueError covers malformed JSON responses.
+            except (httpx2.HTTPError, ValueError) as e:
                 logger.exception("Failed to get pods data: %s", e)
 
         offers: list[CatalogItem] = []
@@ -253,7 +254,8 @@ class RunpodLegacyOfflineProvider(OfflineProvider):
             for future, dc_id in future_to_data_center.items():
                 try:
                     cpu_flavors_by_data_center[dc_id] = future.result()
-                except RequestException as e:
+                # ValueError covers malformed JSON responses.
+                except (httpx2.HTTPError, ValueError) as e:
                     logger.exception("Failed to get cpuFlavors data for %s: %s", dc_id, e)
 
         offers: list[CatalogItem] = []
@@ -348,7 +350,8 @@ def get_gpu_map() -> dict[str, tuple[AcceleratorVendor, str]]:
 
 
 def _make_request(payload: dict):
-    resp = requests.post(API_URL, json=payload, timeout=10)
+    with HTTPClient(timeout=10, follow_redirects=True) as client:
+        resp = client.post(API_URL, json=payload)
     resp.raise_for_status()
     return resp.json()
 
