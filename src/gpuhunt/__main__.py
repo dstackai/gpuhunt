@@ -10,13 +10,7 @@ logger = logging.getLogger("gpuhunt")
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        prog="python3 -m gpuhunt",
-        epilog=(
-            "Set GPUHUNT_LOG_LEVEL (INFO by default) and GPUHUNT_ROOT_LOG_LEVEL (WARNING by"
-            " default) to change the log levels of gpuhunt and its dependencies."
-        ),
-    )
+    parser = argparse.ArgumentParser(prog="python3 -m gpuhunt")
     parser.add_argument(
         "provider",
         choices=[
