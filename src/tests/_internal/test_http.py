@@ -7,7 +7,7 @@ import pytest
 
 from gpuhunt._internal import http
 from gpuhunt._internal.http import USER_AGENT, HTTPClient, retry
-from tests.http_mock import HTTPMock, ResponseSpec
+from tests.http_mock import HTTPMock
 
 URL = "https://api.test/items"
 
@@ -85,7 +85,7 @@ class TestRetry:
             _get_with_retry(retries=5, backoff_factor=backoff_factor, sleeps=sleeps)
         assert sleeps == expected_sleeps
 
-    @pytest.mark.parametrize("status_code", [429, 503])
+    @pytest.mark.parametrize("status_code", [429, 500, 503])
     def test_waits_for_retry_after_seconds(self, http_mock: HTTPMock, status_code: int):
         http_mock.get(
             URL,
@@ -113,19 +113,29 @@ class TestRetry:
         assert 50 < sleeps[0] <= 60
 
     @pytest.mark.parametrize(
-        "response",
-        [
-            {"status_code": 500, "headers": {"Retry-After": "7"}},
-            {"status_code": 429, "headers": {"Retry-After": "soon"}},
-        ],
+        "retry_after",
+        ["0", "soon", format_datetime(datetime.now(UTC) - timedelta(seconds=60))],
     )
-    def test_backs_off_without_usable_retry_after(
-        self, http_mock: HTTPMock, response: ResponseSpec
-    ):
+    def test_backs_off_without_positive_retry_after(self, http_mock: HTTPMock, retry_after: str):
+        response = {"status_code": 429, "headers": {"Retry-After": retry_after}}
         http_mock.get(URL, response_list=[response, response, {"json": {}}])
         sleeps: list[float] = []
         _get_with_retry(retries=2, backoff_factor=1, sleeps=sleeps)
         assert sleeps == [0, 2]
+
+    def test_caps_retry_after(self, http_mock: HTTPMock):
+        response = {"status_code": 429, "headers": {"Retry-After": "86400"}}
+        http_mock.get(URL, response_list=[response, {"json": {}}])
+        sleeps: list[float] = []
+        _get_with_retry(retries=1, backoff_factor=1, sleeps=sleeps)
+        assert sleeps == [6 * 60 * 60]
+
+    def test_caps_backoff(self, http_mock: HTTPMock):
+        http_mock.get(URL, status_code=503)
+        sleeps: list[float] = []
+        with pytest.raises(httpx2.HTTPStatusError):
+            _get_with_retry(retries=8, backoff_factor=2, sleeps=sleeps)
+        assert sleeps == [0, 4, 8, 16, 32, 64, 120, 120]
 
 
 def _get_with_retry(*, retries: int, backoff_factor: float, sleeps: list[float]) -> dict:
