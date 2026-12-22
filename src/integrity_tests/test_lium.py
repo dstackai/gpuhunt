@@ -1,10 +1,10 @@
 import warnings
 
 import pytest
-import requests
 
 from gpuhunt import AcceleratorVendor, CatalogItem
 from gpuhunt._internal.constraints import find_accelerators
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt.providers.lium import NODES_URL, TIMEOUT, LiumProvider, get_dstack_gpu_name
 from integrity_tests.base import OffersIntegrityTests
 
@@ -43,7 +43,8 @@ class TestLiumOffers(OffersIntegrityTests):
 
 def test_real_world_lium_gpu_models():
     """Warn about live ``gpu_model`` values that would be skipped as unknown GPUs."""
-    response = requests.get(NODES_URL, timeout=TIMEOUT)
+    with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+        response = client.get(NODES_URL)
     response.raise_for_status()
     unknown = set()
     for node in response.json()["nodes"]:

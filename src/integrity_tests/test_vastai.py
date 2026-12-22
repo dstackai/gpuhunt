@@ -1,9 +1,9 @@
 import warnings
 
 import pytest
-import requests
 
 from gpuhunt import CatalogItem
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt.providers.vastai import VastAIProvider, get_dstack_gpu_name, get_vastai_gpu_names
 from integrity_tests.base import OffersIntegrityTests
 
@@ -17,9 +17,8 @@ class TestVastAIOffers(OffersIntegrityTests):
 def test_real_world_vastai_offers():
     """Test that GPU name conversion works correctly for all real-world offers from Vast.ai."""
     # Get all offers from Vast.ai
-    response = requests.post(
-        "https://cloud.vast.ai/api/v0/bundles/", json={"limit": 3000}, timeout=10
-    )
+    with HTTPClient(timeout=10, follow_redirects=True) as client:
+        response = client.post("https://cloud.vast.ai/api/v0/bundles/", json={"limit": 3000})
     response.raise_for_status()
     offers = response.json()["offers"]
 
