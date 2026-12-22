@@ -41,6 +41,7 @@ ONLINE_PROVIDERS = [
     "jarvislabs",
     "lium",
     "massedcompute",
+    "runcrate",
     "runpod",
     "seeweb",
     "vastai",

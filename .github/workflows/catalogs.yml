@@ -482,6 +482,23 @@ jobs:
           MASSEDCOMPUTE_API_KEY: ${{ secrets.MASSEDCOMPUTE_API_KEY }}
         run: uv run pytest src/integrity_tests/test_massedcompute.py
 
+  test-runcrate:
+    name: Test Runcrate integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          prune-cache: true
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Run integrity tests
+        env:
+          RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+        run: uv run pytest src/integrity_tests/test_runcrate.py
+
   test-seeweb:
     name: Test Seeweb integrity
     runs-on: ubuntu-latest
@@ -598,6 +615,7 @@ jobs:
       - test-jarvislabs
       - test-lium
       - test-massedcompute
+      - test-runcrate
       - test-seeweb
       - test-vastai
       - test-vultr
