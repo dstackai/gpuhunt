@@ -21,6 +21,7 @@ def main():
             "daytona",
             "verda",
             "digitalocean",
+            "everxcloud",
             "gcp",
             "hotaisle",
             "jarvislabs",
@@ -77,6 +78,10 @@ def main():
         from gpuhunt.providers.gcp import GCPProvider
 
         provider = GCPProvider(project=os.environ["GCP_PROJECT_ID"])
+    elif args.provider == "everxcloud":
+        from gpuhunt.providers.everxcloud import EverXCloudProvider
+
+        provider = EverXCloudProvider.from_env()
     elif args.provider == "hotaisle":
         from gpuhunt.providers.hotaisle import HotAisleProvider
 
