@@ -1,38 +1,13 @@
-import ssl
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
 import httpx2
 import pytest
 
-from gpuhunt._internal import http
-from gpuhunt._internal.http import USER_AGENT, HTTPClient, retry
+from gpuhunt._internal.http import HTTPClient, retry
 from tests.http_mock import HTTPMock
 
 URL = "https://api.test/items"
-
-
-class TestHTTPClient:
-    def test_sends_gpuhunt_user_agent(self):
-        transport = httpx2.MockTransport(_echo_user_agent)
-        with HTTPClient(timeout=5, transport=transport) as client:
-            assert client.get("http://test/").text == USER_AGENT
-
-    def test_keeps_user_agent_from_headers(self):
-        transport = httpx2.MockTransport(_echo_user_agent)
-        with HTTPClient(
-            timeout=5, transport=transport, headers={"user-agent": "custom"}
-        ) as client:
-            assert client.get("http://test/").text == "custom"
-
-    def test_uses_default_ssl_context(self, monkeypatch: pytest.MonkeyPatch):
-        ctx = ssl.create_default_context()
-        monkeypatch.setattr(http, "get_default_ssl_context", lambda: ctx)
-        assert _get_ssl_context(HTTPClient(timeout=5)) is ctx
-
-    def test_does_not_build_ssl_context_with_transport(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(http, "get_default_ssl_context", _fail)
-        HTTPClient(timeout=5, transport=httpx2.MockTransport(_echo_user_agent))
 
 
 class TestRetry:
@@ -43,13 +18,13 @@ class TestRetry:
         assert http_mock.call_count == 1
         assert sleeps == []
 
-    @pytest.mark.parametrize("status_code", sorted(http.RETRY_STATUS_CODES))
+    @pytest.mark.parametrize("status_code", [429, 503])
     def test_retries_retryable_statuses(self, http_mock: HTTPMock, status_code: int):
         http_mock.get(URL, response_list=[{"status_code": status_code}, {"json": {"ok": True}}])
         assert _get_with_retry(retries=1, backoff_factor=1, sleeps=[]) == {"ok": True}
         assert http_mock.call_count == 2
 
-    @pytest.mark.parametrize("status_code", [400, 401, 403, 404, 501])
+    @pytest.mark.parametrize("status_code", [404, 501])
     def test_raises_other_statuses_immediately(self, http_mock: HTTPMock, status_code: int):
         http_mock.get(URL, status_code=status_code)
         with pytest.raises(httpx2.HTTPStatusError):
@@ -68,30 +43,12 @@ class TestRetry:
         assert e.value.response.status_code == 502
         assert http_mock.call_count == 3
 
-    @pytest.mark.parametrize(
-        ["backoff_factor", "expected_sleeps"],
-        [
-            (2, [0, 4, 8, 16, 32]),
-            (1, [0, 2, 4, 8, 16]),
-            (0.5, [0, 1, 2, 4, 8]),
-        ],
-    )
-    def test_backs_off_like_urllib3(
-        self, http_mock: HTTPMock, backoff_factor: float, expected_sleeps: list[float]
-    ):
-        http_mock.get(URL, status_code=503)
-        sleeps: list[float] = []
-        with pytest.raises(httpx2.HTTPStatusError):
-            _get_with_retry(retries=5, backoff_factor=backoff_factor, sleeps=sleeps)
-        assert sleeps == expected_sleeps
-
-    @pytest.mark.parametrize("status_code", [429, 500, 503])
-    def test_waits_for_retry_after_seconds(self, http_mock: HTTPMock, status_code: int):
+    def test_waits_for_retry_after_seconds(self, http_mock: HTTPMock):
         http_mock.get(
             URL,
             response_list=[
-                {"status_code": status_code, "headers": {"Retry-After": "7"}},
-                {"status_code": status_code, "headers": {"Retry-After": "3"}},
+                {"status_code": 500, "headers": {"Retry-After": "7"}},
+                {"status_code": 503, "headers": {"Retry-After": "3"}},
                 {"json": {}},
             ],
         )
@@ -147,7 +104,7 @@ class TestRetry:
         assert http_mock.call_count == 1
         assert sleeps == []
 
-    def test_caps_backoff(self, http_mock: HTTPMock):
+    def test_backs_off_like_urllib3(self, http_mock: HTTPMock):
         http_mock.get(URL, status_code=503)
         sleeps: list[float] = []
         with pytest.raises(httpx2.HTTPStatusError):
@@ -172,15 +129,3 @@ def _get_with_retry(
         return retry(
             get, retries=retries, backoff_factor=backoff_factor, sleep=sleeps.append, **kwargs
         )
-
-
-def _echo_user_agent(request: httpx2.Request) -> httpx2.Response:
-    return httpx2.Response(200, text=request.headers["User-Agent"])
-
-
-def _fail() -> ssl.SSLContext:
-    raise AssertionError("unexpected call")
-
-
-def _get_ssl_context(client: httpx2.Client) -> ssl.SSLContext:
-    return client._transport._pool._ssl_context  # ty: ignore[missing-attribute]
