@@ -18,6 +18,8 @@ classifiers = [
 keywords = ["gpu", "cloud", "pricing"]
 dynamic = ["version"]
 dependencies = [
+    "certifi",
+    "httpx2>=2.16.2",
     "requests",
     "typing-extensions",
     "urllib3>=1.26",  # Retry.allowed_methods requires urllib3 1.26+.
