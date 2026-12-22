@@ -18,9 +18,9 @@ classifiers = [
 keywords = ["gpu", "cloud", "pricing"]
 dynamic = ["version"]
 dependencies = [
-    "requests",
+    "certifi",
+    "httpx2>=2.16.2",
     "typing-extensions",
-    "urllib3>=1.26",  # Retry.allowed_methods requires urllib3 1.26+.
 ]
 
 [project.urls]
@@ -39,6 +39,8 @@ gcp = [
     "google-cloud-billing",
     "google-cloud-compute",
     "google-cloud-tpu",
+    "requests",
+    "urllib3",
 ]
 nebius = [
     "nebius>=0.3.20,<0.4",
@@ -57,7 +59,6 @@ dev = [
     "pytest-mock",
     "ty==1.1.0",
     "ruff==0.17.6",  # Should match .pre-commit-config.yaml
-    "requests-mock",
 ]
 
 [tool.setuptools.dynamic]

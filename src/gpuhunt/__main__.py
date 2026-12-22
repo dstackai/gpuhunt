@@ -6,6 +6,8 @@ import gpuhunt._internal.storage as storage
 from gpuhunt._internal.utils import configure_logging
 from gpuhunt.providers.base import OfflineProvider
 
+logger = logging.getLogger("gpuhunt")
+
 
 def main():
     parser = argparse.ArgumentParser(prog="python3 -m gpuhunt")
@@ -147,7 +149,7 @@ def main():
     else:
         exit(f"Unknown provider {args.provider}")
 
-    logging.info("Fetching offers for %s", args.provider)
+    logger.info("Fetching offers for %s", args.provider)
     offers = provider.get(apply_filter=not args.no_filter)
     if not args.no_filter and isinstance(provider, OfflineProvider):
         offers = provider.filter(offers)

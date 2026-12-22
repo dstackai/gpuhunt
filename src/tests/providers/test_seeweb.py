@@ -1,22 +1,10 @@
+import httpx2
 import pytest
-import requests
 
 from gpuhunt import MissingCredsError
-from gpuhunt.providers import seeweb as seeweb_module
-from gpuhunt.providers.seeweb import SeewebProvider, _normalize_gpu
+from gpuhunt.providers.seeweb import API_URL, SeewebProvider, _normalize_gpu
 
-
-class FakeResponse:
-    def __init__(self, payload, error=None):
-        self._payload = payload
-        self._error = error
-
-    def raise_for_status(self):
-        if self._error is not None:
-            raise self._error
-
-    def json(self):
-        return self._payload
+PLANS_URL = f"{API_URL}/plans"
 
 
 @pytest.fixture
@@ -79,10 +67,8 @@ def plans_payload() -> dict:
     }
 
 
-def test_get_builds_gpu_offers_per_region(monkeypatch, plans_payload):
-    monkeypatch.setattr(
-        seeweb_module.requests, "get", lambda *a, **kw: FakeResponse(plans_payload)
-    )
+def test_get_builds_gpu_offers_per_region(http_mock, plans_payload):
+    http_mock.get(PLANS_URL, json=plans_payload)
     offers = SeewebProvider(token="dummy").get()
 
     # L40S in 2 regions + A100 in 1 region; CPU-only and MI300X plans skipped.
@@ -113,20 +99,14 @@ def test_get_builds_gpu_offers_per_region(monkeypatch, plans_payload):
     assert prices == sorted(prices)
 
 
-def test_get_sends_token_and_timeout(monkeypatch, plans_payload):
-    request = {}
-
-    def fake_get(*args, **kwargs):
-        request["args"] = args
-        request["kwargs"] = kwargs
-        return FakeResponse(plans_payload)
-
-    monkeypatch.setattr(seeweb_module.requests, "get", fake_get)
+def test_get_sends_token_and_timeout(http_mock, plans_payload):
+    http_mock.get(PLANS_URL, json=plans_payload)
     SeewebProvider(token="dummy").get()
 
-    assert request["args"] == ("https://api.seeweb.it/ecs/v2/plans",)
-    assert request["kwargs"]["headers"] == {"X-APITOKEN": "dummy"}
-    assert request["kwargs"]["timeout"] == 30
+    request = http_mock.last_request
+    assert request.url == "https://api.seeweb.it/ecs/v2/plans"
+    assert request.headers["X-APITOKEN"] == "dummy"
+    assert set(request.timeout.values()) == {30}
 
 
 def test_from_env_reads_token(monkeypatch):
@@ -140,28 +120,19 @@ def test_from_env_without_token_is_rejected(monkeypatch):
         SeewebProvider.from_env()
 
 
-def test_http_error_is_propagated(monkeypatch):
-    error = requests.HTTPError("unauthorized")
-    monkeypatch.setattr(
-        seeweb_module.requests,
-        "get",
-        lambda *args, **kwargs: FakeResponse({}, error=error),
-    )
-    with pytest.raises(requests.HTTPError, match="unauthorized"):
+def test_http_error_is_propagated(http_mock):
+    http_mock.get(PLANS_URL, status_code=401)
+    with pytest.raises(httpx2.HTTPStatusError, match="401"):
         SeewebProvider(token="dummy").get()
 
 
-def test_unexpected_response_is_rejected(monkeypatch):
-    monkeypatch.setattr(
-        seeweb_module.requests,
-        "get",
-        lambda *args, **kwargs: FakeResponse({"plans": {}}),
-    )
+def test_unexpected_response_is_rejected(http_mock):
+    http_mock.get(PLANS_URL, json={"plans": {}})
     with pytest.raises(ValueError, match="Unexpected response"):
         SeewebProvider(token="dummy").get()
 
 
-def test_unknown_gpu_label_is_skipped(monkeypatch, caplog):
+def test_unknown_gpu_label_is_skipped(http_mock, caplog):
     payload = {
         "plans": [
             {
@@ -176,12 +147,12 @@ def test_unknown_gpu_label_is_skipped(monkeypatch, caplog):
             }
         ]
     }
-    monkeypatch.setattr(seeweb_module.requests, "get", lambda *a, **kw: FakeResponse(payload))
+    http_mock.get(PLANS_URL, json=payload)
     assert SeewebProvider(token="dummy").get() == []
     assert "unknown gpu_label" in caplog.text
 
 
-def test_inactive_malformed_and_duplicate_regions_are_excluded(monkeypatch, caplog):
+def test_inactive_malformed_and_duplicate_regions_are_excluded(http_mock, caplog):
     base = {
         "cpu": "8 cores",
         "ram": "32768 MB",
@@ -221,7 +192,7 @@ def test_inactive_malformed_and_duplicate_regions_are_excluded(monkeypatch, capl
             },
         ]
     }
-    monkeypatch.setattr(seeweb_module.requests, "get", lambda *a, **kw: FakeResponse(payload))
+    http_mock.get(PLANS_URL, json=payload)
 
     offers = SeewebProvider(token="dummy").get()
 

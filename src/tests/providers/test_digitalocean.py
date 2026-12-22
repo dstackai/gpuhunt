@@ -87,8 +87,8 @@ sizes_response: dict[str, Any] = {
 }
 
 
-def test_fetch_offers(requests_mock, monkeypatch):
-    requests_mock.get("https://api.digitalocean.com/v2/sizes", json=sizes_response)
+def test_fetch_offers(http_mock, monkeypatch):
+    http_mock.get("https://api.digitalocean.com/v2/sizes", json=sizes_response)
 
     provider = DigitalOceanProvider(api_key="test-token", api_url="https://api.digitalocean.com")
     offers = provider.fetch_offers()
@@ -127,11 +127,11 @@ class TestGpuMemory:
         ],
     )
     def test_total_vram_is_converted_before_registry_lookup(
-        self, requests_mock, model, total_memory, expected
+        self, http_mock, model, total_memory, expected
     ):
         size = copy.deepcopy(sizes_response["sizes"][2])
         size["gpu_info"].update(model=model, count=8, vram={"amount": total_memory, "unit": "gib"})
-        requests_mock.get("https://api.digitalocean.com/v2/sizes", json={"sizes": [size]})
+        http_mock.get("https://api.digitalocean.com/v2/sizes", json={"sizes": [size]})
         offers = DigitalOceanProvider(api_key="test-token").get()
         assert len(offers) == 1
         assert offers[0].gpu_count == 8

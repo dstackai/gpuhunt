@@ -5,11 +5,11 @@ import threading
 from dataclasses import replace
 from typing import Any, NotRequired, cast
 
-import requests
 from typing_extensions import TypedDict
 
 from gpuhunt import CatalogItem, QueryFilter
 from gpuhunt._internal.constraints import find_accelerators, matches
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorInfo, JSONObject
 from gpuhunt.providers.base import OnlineProvider
 
@@ -78,23 +78,24 @@ class DaytonaProvider(OnlineProvider):
                     )
                     self._warned_no_auth = True
         query = query_filter or QueryFilter()
-        pricing = _fetch_pricing()
         offers = []
-        if query.max_gpu_count is None or query.max_gpu_count > 0:
-            capacity = self._get_gpu_capacity() if self.api_key else None
-            offers.extend(_make_gpu_offers(pricing, query, balance_resources, capacity))
-        cpu_offer = _make_offer(pricing, query)
-        if cpu_offer is not None:
-            offers.extend(
-                replace(cpu_offer, location=region)
-                for region in _fetch_shared_regions(self.api_url)
-            )
+        with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            pricing = _fetch_pricing(client)
+            if query.max_gpu_count is None or query.max_gpu_count > 0:
+                capacity = self._get_gpu_capacity(client) if self.api_key else None
+                offers.extend(_make_gpu_offers(pricing, query, balance_resources, capacity))
+            cpu_offer = _make_offer(pricing, query)
+            if cpu_offer is not None:
+                offers.extend(
+                    replace(cpu_offer, location=region)
+                    for region in _fetch_shared_regions(client, self.api_url)
+                )
         return sorted(offers, key=lambda i: i.price)
 
-    def _get_gpu_capacity(self) -> dict[str, dict[str, int]]:
+    def _get_gpu_capacity(self, client: HTTPClient) -> dict[str, dict[str, int]]:
         with self._lock:
             if self._organization_id is None:
-                identity = _request_json(f"{self.api_url}/api-keys/current", self.api_key)
+                identity = _request_json(client, f"{self.api_url}/api-keys/current", self.api_key)
                 if not (
                     isinstance(identity, dict)
                     and isinstance(identity.get("organizationId"), str)
@@ -103,7 +104,9 @@ class DaytonaProvider(OnlineProvider):
                     raise ValueError("Unexpected Daytona API key response: missing organizationId")
                 self._organization_id = identity["organizationId"]
         data = _request_json(
-            f"{self.api_url}/organizations/{self._organization_id}/gpu-capacity", self.api_key
+            client,
+            f"{self.api_url}/organizations/{self._organization_id}/gpu-capacity",
+            self.api_key,
         )
         if not isinstance(data, dict) or not isinstance(data.get("capacity"), list):
             raise ValueError("Unexpected Daytona GPU capacity response")
@@ -118,18 +121,17 @@ class DaytonaProvider(OnlineProvider):
         return capacity
 
 
-def _request_json(url: str, api_key: str | None = None) -> Any:
-    response = requests.get(
+def _request_json(client: HTTPClient, url: str, api_key: str | None = None) -> Any:
+    response = client.get(
         url,
         headers={"Authorization": f"Bearer {api_key}"} if api_key else None,
-        timeout=TIMEOUT,
     )
     response.raise_for_status()
     return response.json()
 
 
-def _fetch_pricing() -> dict[str, Any]:
-    pricing = _request_json(PRICING_URL)
+def _fetch_pricing(client: HTTPClient) -> dict[str, Any]:
+    pricing = _request_json(client, PRICING_URL)
     if (
         not isinstance(pricing, dict)
         or not isinstance(pricing.get("gpus"), list)
@@ -141,8 +143,8 @@ def _fetch_pricing() -> dict[str, Any]:
     return pricing
 
 
-def _fetch_shared_regions(api_url: str) -> list[str]:
-    regions = _request_json(f"{api_url}/shared-regions")
+def _fetch_shared_regions(client: HTTPClient, api_url: str) -> list[str]:
+    regions = _request_json(client, f"{api_url}/shared-regions")
     if not isinstance(regions, list) or any(
         not isinstance(region, dict) or not isinstance(region.get("id"), str) or not region["id"]
         for region in regions

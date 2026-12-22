@@ -1,5 +1,5 @@
+import httpx2
 import pytest
-from requests import RequestException
 
 from gpuhunt._internal.models import CatalogItem
 from gpuhunt.providers import runpod_legacy as runpod_module
@@ -147,7 +147,7 @@ def test_fetch_cpu_offers_handles_partial_datacenter_failures(monkeypatch):
 
     def fake_get_cpu_flavors(dc_id: str):
         if dc_id == "US-IL-1":
-            raise RequestException("boom")
+            raise httpx2.ConnectError("boom")
         return [
             {
                 "id": "cpu3c",

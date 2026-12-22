@@ -1,13 +1,15 @@
 import pytest
 
 from gpuhunt import CatalogItem
-from gpuhunt.providers.daytona import DaytonaProvider, _fetch_pricing, _find_gpu
+from gpuhunt._internal.http import HTTPClient
+from gpuhunt.providers.daytona import TIMEOUT, DaytonaProvider, _fetch_pricing, _find_gpu
 from integrity_tests.base import OffersIntegrityTests
 
 
 @pytest.fixture(scope="module")
 def feed_gpu_types() -> set[str]:
-    return {gpu["type"] for gpu in _fetch_pricing()["gpus"]}
+    with HTTPClient(timeout=TIMEOUT, follow_redirects=True) as client:
+        return {gpu["type"] for gpu in _fetch_pricing(client)["gpus"]}
 
 
 class TestDaytonaOffers(OffersIntegrityTests):

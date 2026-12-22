@@ -5,10 +5,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, NotRequired, cast
 
-import requests
 from typing_extensions import TypedDict
 
 from gpuhunt._internal.constraints import GPU_MEMORY_TOLERANCE, correct_gpu_memory_gib
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
 from gpuhunt.providers.base import OnlineProvider
 
@@ -48,7 +48,8 @@ class VastAIProvider(OnlineProvider):
             for key, constraints in self.extra_filters.items():
                 for op, value in constraints.items():
                     filters[key][op] = stricter_constraint(op, filters[key].get(op), value)
-        resp = requests.post(bundles_url, json=filters, timeout=10)
+        with HTTPClient(timeout=10, follow_redirects=True) as client:
+            resp = client.post(bundles_url, json=filters)
         resp.raise_for_status()
         data = resp.json()
 

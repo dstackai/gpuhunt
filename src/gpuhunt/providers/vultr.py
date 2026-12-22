@@ -2,10 +2,8 @@ import logging
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 
-import requests
-from requests import Response
+import httpx2
 
 from gpuhunt import CatalogItem, QueryFilter
 from gpuhunt._internal.constraints import (
@@ -13,6 +11,7 @@ from gpuhunt._internal.constraints import (
     get_gpu_vendor,
     is_nvidia_superchip,
 )
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CPUArchitecture
 from gpuhunt.providers.base import OnlineProvider
 
@@ -53,29 +52,37 @@ def fetch_offers(
         High Frequency Compute (vhf),
         High Performance (vhp),
         All optimized Cloud Types (voc)"""
-    bare_metal_plans_response = _make_request("GET", "/plans-metal?per_page=500")
-    other_plans_response = _make_request("GET", "/plans?type=all&per_page=500")
-    vdm_locations = None
-    if api_key:
-        try:
-            vdm_locations = _get_vdm_locations(api_key, regions)
-        except requests.RequestException as e:
-            logger.warning("Failed to fetch Vultr VDM availability: %s", e)
-            # Preserve existing offers without using unverified public VDM locations.
-            vdm_locations = {}
+    with HTTPClient(timeout=30, follow_redirects=True) as client:
+        bare_metal_plans_response = _make_request(client, "GET", "/plans-metal?per_page=500")
+        other_plans_response = _make_request(client, "GET", "/plans?type=all&per_page=500")
+        vdm_locations = None
+        if api_key:
+            try:
+                vdm_locations = _get_vdm_locations(client, api_key, regions)
+            # ValueError covers malformed JSON in availability responses.
+            except (httpx2.HTTPError, ValueError) as e:
+                logger.warning("Failed to fetch Vultr VDM availability: %s", e)
+                # Preserve existing offers without using unverified public VDM locations.
+                vdm_locations = {}
     return _make_offers(bare_metal_plans_response, other_plans_response, vdm_locations)
 
 
-def _get_vdm_locations(api_key: str, regions: list[str] | None) -> dict[str, list[str]]:
+def _get_vdm_locations(
+    client: HTTPClient, api_key: str, regions: list[str] | None
+) -> dict[str, list[str]]:
     if not regions:
-        response = _make_request("GET", "/regions?per_page=500", api_key=api_key)
+        response = _make_request(client, "GET", "/regions?per_page=500", api_key=api_key)
         regions = [region["id"] for region in response.json()["regions"]]
 
     locations: dict[str, list[str]] = {}
     with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
             region: executor.submit(
-                _make_request, "GET", f"/regions/{region}/availability?type=vdm", api_key=api_key
+                _make_request,
+                client,
+                "GET",
+                f"/regions/{region}/availability?type=vdm",
+                api_key=api_key,
             )
             for region in regions
         }
@@ -86,8 +93,8 @@ def _get_vdm_locations(api_key: str, regions: list[str] | None) -> dict[str, lis
 
 
 def _make_offers(
-    bare_metal_plans_response: Response,
-    other_plans_response: Response,
+    bare_metal_plans_response: httpx2.Response,
+    other_plans_response: httpx2.Response,
     vdm_locations: dict[str, list[str]] | None = None,
 ) -> list[CatalogItem]:
     offers: list[CatalogItem] = []
@@ -246,14 +253,12 @@ def get_gpu_memory(gpu_name: str) -> int | None:
 
 
 def _make_request(
-    method: str, path: str, data: Any = None, *, api_key: str | None = None
-) -> Response:
-    response = requests.request(
-        method=method,
-        url=API_URL + path,
-        json=data,
+    client: HTTPClient, method: str, path: str, *, api_key: str | None = None
+) -> httpx2.Response:
+    response = client.request(
+        method,
+        API_URL + path,
         headers={"Authorization": f"Bearer {api_key}"} if api_key else None,
-        timeout=30,
     )
     response.raise_for_status()
     return response

@@ -1,9 +1,11 @@
 import logging
 import os
 
+import httpx2
+
 from gpuhunt import CatalogItem, QueryFilter
+from gpuhunt._internal.http import HTTPClient, retry
 from gpuhunt._internal.models import AcceleratorVendor
-from gpuhunt._internal.utils import get_retrying_session
 from gpuhunt.providers.base import OfflineProvider
 
 logger = logging.getLogger(__name__)
@@ -78,15 +80,18 @@ GPU_MAP = [
 
 def _make_request(endpoint: str, request_data: dict) -> dict | str:
     server = os.environ.get("CLOUDRIFT_SERVER_ADDRESS", CLOUDRIFT_SERVER_ADDRESS)
-    # instance-types/list is a read-only POST, so it is safe to retry.
-    with get_retrying_session(allowed_methods={"POST"}) as session:
-        response = session.post(
-            f"{server}/api/v1/{endpoint}",
-            json={"version": CLOUDRIFT_API_VERSION, "data": request_data},
-            timeout=15,
-        )
-    if not response.ok:
-        response.raise_for_status()
+    with HTTPClient(timeout=15, follow_redirects=True) as client:
+
+        def post() -> httpx2.Response:
+            response = client.post(
+                f"{server}/api/v1/{endpoint}",
+                json={"version": CLOUDRIFT_API_VERSION, "data": request_data},
+            )
+            response.raise_for_status()
+            return response
+
+        # instance-types/list is a read-only POST, so it is safe to retry.
+        response = retry(post, retries=2, backoff_factor=1)
     response_json = response.json()
     if isinstance(response_json, str):
         return response_json
