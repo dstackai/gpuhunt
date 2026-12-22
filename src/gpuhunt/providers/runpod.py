@@ -16,11 +16,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TypeVar
 
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import httpx2
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib, find_accelerators, matches
+from gpuhunt._internal.http import HTTPClient, retry
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, CPUArchitecture, QueryFilter
 from gpuhunt.providers.base import OnlineProvider, get_creds_env
 
@@ -338,17 +337,16 @@ def _map_all(func: Callable[[T], R], args: Iterable[T]) -> list[R | None]:
 
 class _Client:
     def __init__(self, api_key: str):
-        self._session = requests.Session()
-        self._session.headers["Authorization"] = f"Bearer {api_key}"
-        retry = Retry(
-            total=3,
-            backoff_factor=0.5,
-            status_forcelist=(429, 500, 502, 503, 504),
-            allowed_methods=("GET",),
-        )
         # GPU and CPU requests run concurrently, each with up to MAX_WORKERS threads
-        adapter = HTTPAdapter(max_retries=retry, pool_maxsize=2 * MAX_WORKERS)
-        self._session.mount("https://", adapter)
+        max_connections = 2 * MAX_WORKERS
+        self._client = HTTPClient(
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+            limits=httpx2.Limits(
+                max_connections=max_connections, max_keepalive_connections=max_connections
+            ),
+        )
         # `get` is called from multiple threads
         self._lock = threading.Lock()
         self.requests = 0
@@ -356,12 +354,16 @@ class _Client:
     def get(self, path: str, params: dict) -> dict:
         with self._lock:
             self.requests += 1
-        resp = self._session.get(f"{API_URL}/{path}", params=params, timeout=TIMEOUT)
-        resp.raise_for_status()
-        return resp.json()
+
+        def get() -> httpx2.Response:
+            resp = self._client.get(f"{API_URL}/{path}", params=params)
+            resp.raise_for_status()
+            return resp
+
+        return retry(get, retries=3, backoff_factor=0.5).json()
 
     def close(self) -> None:
-        self._session.close()
+        self._client.close()
 
 
 def _get_gpu_name(vendor: AcceleratorVendor, name: str) -> str | None:

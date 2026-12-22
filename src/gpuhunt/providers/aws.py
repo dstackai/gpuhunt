@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from itertools import islice
 
 import boto3
-import requests
+import httpx2
 from botocore.config import Config
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib
+from gpuhunt._internal.http import HTTPClient
 from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
 from gpuhunt.providers.base import OfflineProvider
 
@@ -344,30 +345,26 @@ class AWSProvider(OfflineProvider):
     def _download_pricing_file(self) -> None:
         logger.info("Downloading EC2 prices to %s", self.cache_path)
         temp_cache_path = f"{self.cache_path}.part"
-        for attempt in range(1, PRICING_DOWNLOAD_RETRIES + 1):
-            try:
-                with requests.get(EC2_PRICING_URL, stream=True, timeout=20) as r:
-                    r.raise_for_status()
-                    with open(temp_cache_path, "wb") as f:
-                        for chunk in r.iter_content(chunk_size=PRICING_DOWNLOAD_CHUNK_SIZE):
-                            if chunk:
-                                f.write(chunk)
-                os.replace(temp_cache_path, self.cache_path)
-                return
-            except (requests.RequestException, OSError) as e:
-                if os.path.exists(temp_cache_path):
-                    os.remove(temp_cache_path)
-                if attempt == PRICING_DOWNLOAD_RETRIES:
-                    raise RuntimeError(
-                        f"Failed to download AWS pricing file after {PRICING_DOWNLOAD_RETRIES} "
-                        f"attempts: {e}"
-                    ) from e
-                logger.warning(
-                    "Failed to download AWS pricing file (attempt %s/%s), retrying: %s",
-                    attempt,
-                    PRICING_DOWNLOAD_RETRIES,
-                    e,
-                )
+        with HTTPClient(timeout=20, follow_redirects=True) as client:
+            for attempt in range(1, PRICING_DOWNLOAD_RETRIES + 1):
+                try:
+                    _download_file(client, EC2_PRICING_URL, temp_cache_path)
+                    os.replace(temp_cache_path, self.cache_path)
+                    return
+                except (httpx2.HTTPError, OSError) as e:
+                    if os.path.exists(temp_cache_path):
+                        os.remove(temp_cache_path)
+                    if attempt == PRICING_DOWNLOAD_RETRIES:
+                        raise RuntimeError(
+                            f"Failed to download AWS pricing file after {PRICING_DOWNLOAD_RETRIES} "
+                            f"attempts: {e}"
+                        ) from e
+                    logger.warning(
+                        "Failed to download AWS pricing file (attempt %s/%s), retrying: %s",
+                        attempt,
+                        PRICING_DOWNLOAD_RETRIES,
+                        e,
+                    )
 
     def _with_spot_offers(self, offers: list[CatalogItem]) -> list[CatalogItem]:
         region_instances = defaultdict(set)
@@ -434,6 +431,14 @@ class AWSProvider(OfflineProvider):
                 ]
             )
         ]
+
+
+def _download_file(client: HTTPClient, url: str, path: str) -> None:
+    with client.stream("GET", url) as r:
+        r.raise_for_status()
+        with open(path, "wb") as f:
+            for chunk in r.iter_bytes(chunk_size=PRICING_DOWNLOAD_CHUNK_SIZE):
+                f.write(chunk)
 
 
 @dataclass(frozen=True)

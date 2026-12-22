@@ -1,13 +1,12 @@
-from urllib.parse import parse_qs, urlparse
-
+import httpx2
 import pytest
-import requests
 
 import gpuhunt._internal.catalog as internal_catalog
 from gpuhunt import Catalog
 from gpuhunt._internal.models import AcceleratorVendor, QueryFilter
 from gpuhunt.providers import runpod as runpod_module
 from gpuhunt.providers.runpod import API_URL, RunpodProvider
+from tests.http_mock import HTTPMock, RecordedRequest
 
 GPUS_URL = f"{API_URL}/catalog/gpus"
 CPUS_URL = f"{API_URL}/catalog/cpus"
@@ -76,50 +75,70 @@ def make_cpu(
     }
 
 
-def params(request) -> dict[str, str]:
-    # `request.qs` is lowercased by requests_mock
-    return {k: v[0] for k, v in parse_qs(urlparse(request.url).query).items()}
+def params(request: RecordedRequest) -> dict[str, str]:
+    return {k: v[0] for k, v in request.qs.items()}
 
 
 @pytest.fixture
-def api(requests_mock):
+def api(http_mock: HTTPMock):
     """
     Serves `gpus_by_count[count]` and `cpus_by_vcpu[vcpuCount]`. Unset keys get empty lists.
+    Assigning an attribute registers its responses; a later assignment takes precedence.
     """
 
     class Api:
-        gpus_by_count: dict[int, list[dict]] = {}
-        cpus_by_vcpu: dict[int, list[dict]] = {}
-        failing_gpu_counts: set[int] = set()
+        _gpus_by_count: dict[int, list[dict]] = {}
+        _cpus_by_vcpu: dict[int, list[dict]] = {}
+        _failing_gpu_counts: set[int] = set()
+
+        @property
+        def gpus_by_count(self) -> dict[int, list[dict]]:
+            return self._gpus_by_count
+
+        @gpus_by_count.setter
+        def gpus_by_count(self, value: dict[int, list[dict]]) -> None:
+            self._gpus_by_count = value
+            for count, gpus in value.items():
+                http_mock.get(f"{GPUS_URL}?count={count}", json={"gpus": gpus})
+
+        @property
+        def cpus_by_vcpu(self) -> dict[int, list[dict]]:
+            return self._cpus_by_vcpu
+
+        @cpus_by_vcpu.setter
+        def cpus_by_vcpu(self, value: dict[int, list[dict]]) -> None:
+            self._cpus_by_vcpu = value
+            for vcpu, cpus in value.items():
+                http_mock.get(f"{CPUS_URL}?vcpuCount={vcpu}", json={"cpus": cpus})
+
+        @property
+        def failing_gpu_counts(self) -> set[int]:
+            return self._failing_gpu_counts
+
+        @failing_gpu_counts.setter
+        def failing_gpu_counts(self, value: set[int]) -> None:
+            self._failing_gpu_counts = value
+            for count in value:
+                http_mock.get(
+                    f"{GPUS_URL}?count={count}", status_code=400, json={"error": "bad request"}
+                )
 
         # Requests after the first one are concurrent, so they are sorted for stable asserts
         def gpu_requests(self) -> list[dict[str, str]]:
             return sorted(
-                (params(r) for r in requests_mock.request_history if r.url.startswith(GPUS_URL)),
+                (params(r) for r in http_mock.request_history if str(r.url).startswith(GPUS_URL)),
                 key=lambda r: int(r["count"]),
             )
 
         def cpu_requests(self) -> list[dict[str, str]]:
             return sorted(
-                (params(r) for r in requests_mock.request_history if r.url.startswith(CPUS_URL)),
+                (params(r) for r in http_mock.request_history if str(r.url).startswith(CPUS_URL)),
                 key=lambda r: int(r["vcpuCount"]),
             )
 
-    api = Api()
-
-    def gpus(request, context):
-        count = int(params(request)["count"])
-        if count in api.failing_gpu_counts:
-            context.status_code = 400
-            return {"error": "bad request"}
-        return {"gpus": api.gpus_by_count.get(count, [])}
-
-    def cpus(request, context):
-        return {"cpus": api.cpus_by_vcpu.get(int(params(request)["vcpuCount"]), [])}
-
-    requests_mock.get(GPUS_URL, json=gpus)
-    requests_mock.get(CPUS_URL, json=cpus)
-    return api
+    http_mock.get(GPUS_URL, json={"gpus": []})
+    http_mock.get(CPUS_URL, json={"cpus": []})
+    return Api()
 
 
 def get(query_filter: QueryFilter):
@@ -242,7 +261,7 @@ class TestGpuItems:
 
     def test_raises_if_all_requests_fail(self, api):
         api.failing_gpu_counts = {1}
-        with pytest.raises(requests.HTTPError):
+        with pytest.raises(httpx2.HTTPStatusError):
             get(QueryFilter(min_gpu_count=1))
 
 
@@ -330,9 +349,9 @@ class TestCpuItems:
     "query_filter",
     [QueryFilter(spot=True), QueryFilter(cpu_arch=runpod_module.CPUArchitecture.ARM)],
 )
-def test_no_requests_for_unsupported_queries(api, requests_mock, query_filter):
+def test_no_requests_for_unsupported_queries(api, http_mock, query_filter):
     assert get(query_filter) == []
-    assert requests_mock.request_history == []
+    assert http_mock.request_history == []
 
 
 def test_catalog_query(api, monkeypatch):
@@ -347,9 +366,9 @@ def test_catalog_query(api, monkeypatch):
     assert api.gpu_requests()[0]["count"] == "1"
 
 
-def test_sends_api_key(api, requests_mock):
+def test_sends_api_key(api, http_mock):
     RunpodProvider(api_key="secret").get(QueryFilter(min_gpu_count=1, max_gpu_count=1))
-    assert requests_mock.last_request.headers["Authorization"] == "Bearer secret"
+    assert http_mock.last_request.headers["Authorization"] == "Bearer secret"
 
 
 def test_from_env(monkeypatch):

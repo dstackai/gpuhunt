@@ -1,11 +1,6 @@
 import logging
 import sys
-from collections.abc import Collection
 from typing import TypeVar
-
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 
 def configure_logging() -> None:
@@ -14,27 +9,6 @@ def configure_logging() -> None:
         stream=sys.stdout,
         format="%(asctime)s %(levelname)s %(message)s",
     )
-
-
-def get_retrying_session(
-    *,
-    retries: int = 2,
-    backoff_factor: float = 1,
-    allowed_methods: Collection[str] = Retry.DEFAULT_ALLOWED_METHODS,
-) -> requests.Session:
-    session = requests.Session()
-    adapter = HTTPAdapter(
-        max_retries=Retry(
-            total=retries,
-            backoff_factor=backoff_factor,
-            allowed_methods=allowed_methods,
-            status_forcelist=(429, 500, 502, 503, 504),
-            raise_on_status=False,
-        )
-    )
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
-    return session
 
 
 T = TypeVar("T")

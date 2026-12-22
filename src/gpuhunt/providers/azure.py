@@ -8,19 +8,22 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
+import httpx2
 from azure.core.credentials import TokenCredential
 from azure.identity import DefaultAzureCredential
 from azure.mgmt.compute import ComputeManagementClient
 
 from gpuhunt import AcceleratorVendor
+from gpuhunt._internal.http import HTTPClient, retry
 from gpuhunt._internal.models import CatalogItem, QueryFilter
-from gpuhunt._internal.utils import get_or_error, get_retrying_session
+from gpuhunt._internal.utils import get_or_error
 from gpuhunt.providers.base import OfflineProvider
 
 logger = logging.getLogger(__name__)
 prices_url = "https://prices.azure.com/api/retail/prices"
 retail_prices_page_size = 1000
 prices_version = "2023-01-01-preview"
+prices_request_timeout = 30
 prices_filters = [
     "serviceName eq 'Virtual Machines'",
     "priceType eq 'Consumption'",
@@ -116,16 +119,22 @@ class AzureProvider(OfflineProvider):
         per region, and keeps a price update mid-walk from affecting more than its own region.
         """
 
-        with ThreadPoolExecutor(max_workers=threads) as executor:
-            futures = [executor.submit(self._get_region_pages, region) for region in regions]
+        limits = httpx2.Limits(max_connections=threads, max_keepalive_connections=threads)
+        with (
+            HTTPClient(
+                timeout=prices_request_timeout, follow_redirects=True, limits=limits
+            ) as client,
+            ThreadPoolExecutor(max_workers=threads) as executor,
+        ):
+            futures = [
+                executor.submit(self._get_region_pages, client, region) for region in regions
+            ]
             for future in as_completed(futures):
                 yield from future.result()
 
-    def _get_region_pages(self, region: str) -> list[list[dict]]:
+    def _get_region_pages(self, client: HTTPClient, region: str) -> list[list[dict]]:
         pages = []
         page_id = 0
-        # Without Retry-After, five retries span a minute to allow throttling to subside.
-        session = get_retrying_session(retries=5, backoff_factor=2)
         while True:
             cached_page = None
             if self.cache_dir is not None:
@@ -135,14 +144,7 @@ class AzureProvider(OfflineProvider):
                     data = json.load(f)
             else:
                 logger.info("Fetching pricing page %s for %s", page_id, region)
-                res = session.get(
-                    prices_url,
-                    params={
-                        "$filter": " and ".join([*prices_filters, f"armRegionName eq '{region}'"]),
-                        "$skip": page_id * retail_prices_page_size,
-                    },
-                )
-                res.raise_for_status()
+                res = _get_prices_page(client, region, page_id)
                 if cached_page is not None:
                     with open(cached_page, "w") as f:
                         f.write(res.text)
@@ -291,3 +293,19 @@ def is_retired(name: str) -> bool:
     if re.match(f"^({'|'.join(retired_vm_series)})$", name):
         return True
     return False
+
+
+def _get_prices_page(client: HTTPClient, region: str, page_id: int) -> httpx2.Response:
+    def get() -> httpx2.Response:
+        res = client.get(
+            prices_url,
+            params={
+                "$filter": " and ".join([*prices_filters, f"armRegionName eq '{region}'"]),
+                "$skip": page_id * retail_prices_page_size,
+            },
+        )
+        res.raise_for_status()
+        return res
+
+    # Without Retry-After, five retries span a minute to allow throttling to subside.
+    return retry(get, retries=5, backoff_factor=2)
