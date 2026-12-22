@@ -1,4 +1,7 @@
+from typing import cast
+
 from gpuhunt import CatalogItem
+from gpuhunt.providers.aws import AWSCatalogItemProviderData
 from integrity_tests.base import CatalogFileIntegrityTests
 
 
@@ -44,6 +47,12 @@ class TestAWSCatalog(CatalogFileIntegrityTests):
 
     def test_spot_present(self, offers: list[CatalogItem]) -> None:
         assert any(o.spot for o in offers)
+
+    def test_spot_price_is_lowest_zone_price(self, offers: list[CatalogItem]) -> None:
+        for offer in offers:
+            if offer.spot:
+                provider_data = cast(AWSCatalogItemProviderData, offer.provider_data)
+                assert offer.price == min(provider_data["zone_prices"].values())
 
     def test_on_demand_present(self, offers: list[CatalogItem]) -> None:
         assert any(not o.spot for o in offers)

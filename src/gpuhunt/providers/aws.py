@@ -11,6 +11,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from itertools import islice
+from typing import TypedDict, cast
 
 import boto3
 import httpx2
@@ -19,10 +20,21 @@ from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnec
 
 from gpuhunt._internal.constraints import correct_gpu_memory_gib
 from gpuhunt._internal.http import HTTPClient
-from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, QueryFilter
+from gpuhunt._internal.models import AcceleratorVendor, CatalogItem, JSONObject, QueryFilter
 from gpuhunt.providers.base import OfflineProvider
 
 logger = logging.getLogger(__name__)
+
+
+class AWSCatalogItemProviderData(TypedDict, total=False):
+    zone_prices: dict[str, float]
+    """
+    Spot offers only: the spot price in each availability zone, by zone ID.
+    Zone names differ between AWS accounts, zone IDs do not.
+    The item's `price` is the lowest of them.
+    """
+
+
 EC2_PRICING_URL = (
     "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/index.csv"
 )
@@ -275,7 +287,12 @@ class AWSProvider(OfflineProvider):
 
     def _add_spots_worker(
         self, region: str, instance_types: set[str]
-    ) -> dict[tuple[str, str], float]:
+    ) -> dict[tuple[str, str], dict[str | None, float]]:
+        """
+        Returns the current spot price in each availability zone, by zone ID,
+        for each instance type offered as spot in the region.
+        The price of a record without a zone ID is under `None`.
+        """
         spot_prices = dict()
         logger.info("Fetching spot prices for %s (%s instance types)", region, len(instance_types))
         started_at = time.monotonic()
@@ -294,15 +311,15 @@ class AWSProvider(OfflineProvider):
                 StartTime=datetime.datetime.now(tz=datetime.UTC),
             )
 
-            instance_prices = defaultdict(list)
+            instance_prices: defaultdict[str, dict[str | None, float]] = defaultdict(dict)
             for page in pages:
                 for item in page["SpotPriceHistory"]:
-                    instance_prices[item["InstanceType"]].append(float(item["SpotPrice"]))
-            for (
-                instance_type,
-                zone_prices,
-            ) in instance_prices.items():  # reduce zone prices to a single value
-                spot_prices[(instance_type, region)] = min(zone_prices)
+                    zone_prices = instance_prices[item["InstanceType"]]
+                    zone_id = item.get("AvailabilityZoneId")
+                    price = float(item["SpotPrice"])
+                    zone_prices[zone_id] = min(price, zone_prices.get(zone_id, price))
+            for instance_type, zone_prices in instance_prices.items():
+                spot_prices[(instance_type, region)] = zone_prices
         except ConnectTimeoutError as e:
             if region in TEMPORARILY_UNAVAILABLE_REGIONS:
                 logger.warning(
@@ -391,11 +408,19 @@ class AWSProvider(OfflineProvider):
 
         spot_offers: list[CatalogItem] = []
         for offer in offers:
-            if (price := spot_prices.get((offer.instance_name, offer.location))) is None:
+            zone_prices = spot_prices.get((offer.instance_name, offer.location))
+            if zone_prices is None:
                 continue
             spot_offer = copy.deepcopy(offer)
             spot_offer.spot = True
-            spot_offer.price = price
+            # The price differs between zones: the item gets the lowest one,
+            # and `provider_data` has the price of each zone, if every zone is known.
+            spot_offer.price = min(zone_prices.values())
+            zone_id_prices = {zone: price for zone, price in zone_prices.items() if zone}
+            if len(zone_id_prices) == len(zone_prices):
+                spot_offer.provider_data = cast(
+                    JSONObject, AWSCatalogItemProviderData(zone_prices=zone_id_prices)
+                )
             spot_offers.append(spot_offer)
         return offers + spot_offers
 
