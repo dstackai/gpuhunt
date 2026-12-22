@@ -1,14 +1,20 @@
 import logging
+import os
 import sys
 from typing import TypeVar
 
 
 def configure_logging() -> None:
+    """
+    Configures logging for the CLI: gpuhunt's loggers at `GPUHUNT_LOG_LEVEL` (INFO by default),
+    and those of its dependencies at `GPUHUNT_ROOT_LOG_LEVEL` (WARNING by default).
+    """
     logging.basicConfig(
-        level=logging.INFO,
+        level=os.getenv("GPUHUNT_ROOT_LOG_LEVEL", "WARNING").upper(),
         stream=sys.stdout,
         format="%(asctime)s %(levelname)s %(message)s",
     )
+    logging.getLogger("gpuhunt").setLevel(os.getenv("GPUHUNT_LOG_LEVEL", "INFO").upper())
 
 
 T = TypeVar("T")

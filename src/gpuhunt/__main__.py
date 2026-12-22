@@ -6,9 +6,17 @@ import gpuhunt._internal.storage as storage
 from gpuhunt._internal.utils import configure_logging
 from gpuhunt.providers.base import OfflineProvider
 
+logger = logging.getLogger("gpuhunt")
+
 
 def main():
-    parser = argparse.ArgumentParser(prog="python3 -m gpuhunt")
+    parser = argparse.ArgumentParser(
+        prog="python3 -m gpuhunt",
+        epilog=(
+            "Set GPUHUNT_LOG_LEVEL (INFO by default) and GPUHUNT_ROOT_LOG_LEVEL (WARNING by"
+            " default) to change the log levels of gpuhunt and its dependencies."
+        ),
+    )
     parser.add_argument(
         "provider",
         choices=[
@@ -147,7 +155,7 @@ def main():
     else:
         exit(f"Unknown provider {args.provider}")
 
-    logging.info("Fetching offers for %s", args.provider)
+    logger.info("Fetching offers for %s", args.provider)
     offers = provider.get(apply_filter=not args.no_filter)
     if not args.no_filter and isinstance(provider, OfflineProvider):
         offers = provider.filter(offers)
