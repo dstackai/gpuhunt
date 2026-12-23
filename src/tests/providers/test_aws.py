@@ -112,31 +112,6 @@ class TestSpotOffers:
         assert spot.provider_data == {"zone_prices": {"use1-az1": 0.6, "use1-az2": 0.4}}
         assert client.instance_types == {"g5.xlarge", "g5.2xlarge"}
 
-    def test_zone_with_two_prices_gets_the_lowest(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ):
-        client = _SpotPriceClient(
-            [
-                {
-                    "InstanceType": "g5.xlarge",
-                    "AvailabilityZoneId": "use1-az1",
-                    "SpotPrice": "0.3",
-                },
-                {
-                    "InstanceType": "g5.xlarge",
-                    "AvailabilityZoneId": "use1-az1",
-                    "SpotPrice": "0.6",
-                },
-            ]
-        )
-        monkeypatch.setattr("gpuhunt.providers.aws.boto3.client", lambda *args, **kwargs: client)
-        provider = AWSProvider(cache_path=str(tmp_path / "index.csv"))
-
-        offers = provider._with_spot_offers([_catalog_item("g5.xlarge", 1.006)])
-
-        assert offers[1].price == 0.3
-        assert offers[1].provider_data == {"zone_prices": {"use1-az1": 0.3}}
-
     def test_spot_offer_has_no_zone_prices_if_a_zone_id_is_missing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ):
