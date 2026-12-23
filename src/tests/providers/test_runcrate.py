@@ -187,8 +187,21 @@ RECORDED_RESPONSE: dict[str, Any] = {
             "port_mapped": False,
             "hourly_rate": 23.52,
         },
+        {
+            "id": "offer-13-mi355x",
+            "gpu_type": "MI355X",
+            "gpu_count": 8,
+            "cpu_cores": 192,
+            "memory_gb": 2304,
+            "storage_gb": 30000,
+            "region": "london-gb-1",
+            "deployment_type": "vm",
+            "term_only": False,
+            "port_mapped": False,
+            "hourly_rate": 72.08,
+        },
     ],
-    "meta": {"total": 12},
+    "meta": {"total": 13},
 }
 
 
@@ -213,7 +226,7 @@ class TestGet:
 
         offers = RuncrateProvider(api_key="key").get()
 
-        assert len(offers) == 12
+        assert len(offers) == 13
         prices = [o.price for o in offers]
         assert prices == sorted(prices)
 
@@ -269,6 +282,7 @@ class TestGet:
             ("offer-10-h200-nvl", "H200NVL", 141, AcceleratorVendor.NVIDIA),
             ("offer-11-mi300x", "MI300X", 192, AcceleratorVendor.AMD),
             ("offer-12-gaudi2", "Gaudi2", 96, AcceleratorVendor.INTEL),
+            ("offer-13-mi355x", "MI355X", 288, AcceleratorVendor.AMD),
         ],
     )
     def test_gpu_type_normalized(
