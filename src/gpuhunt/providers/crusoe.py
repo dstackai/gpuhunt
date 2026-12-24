@@ -31,6 +31,7 @@ GPU_TYPE_MAP: dict[str, tuple[str, AcceleratorVendor, float]] = {
     "H100-SXM-80GB": ("H100", AcceleratorVendor.NVIDIA, 80),
     "H200-SXM-141GB": ("H200", AcceleratorVendor.NVIDIA, 141),
     "B200-SXM-180GB": ("B200", AcceleratorVendor.NVIDIA, 180),
+    "B300-SXM-288GB": ("B300", AcceleratorVendor.NVIDIA, 270),
     "GB200-NVL-186GB": ("GB200", AcceleratorVendor.NVIDIA, 186),
     "L40S-48GB": ("L40S", AcceleratorVendor.NVIDIA, 48),
     "A40-PCIe-48GB": ("A40", AcceleratorVendor.NVIDIA, 48),
@@ -42,14 +43,14 @@ GPU_TYPE_MAP: dict[str, tuple[str, AcceleratorVendor, float]] = {
 GPU_PRICING: dict[str, tuple[float, float | None]] = {
     # gpu_type -> (on_demand_per_gpu_hr, spot_per_gpu_hr or None)
     "A100-PCIe-40GB": (1.45, 1.00),
-    "A100-PCIe-80GB": (1.65, 1.20),
-    "A100-SXM-80GB": (1.95, 1.30),
-    "H100-SXM-80GB": (3.90, 1.60),
-    "H200-SXM-141GB": (4.29, None),
-    # TODO: B200 estimated from B200/H100 ratio on other providers; update once Crusoe publishes rates.
+    "A100-PCIe-80GB": (2.00, 1.20),
+    "A100-SXM-80GB": (2.30, 1.30),
+    "H100-SXM-80GB": (4.50, 1.60),
+    "H200-SXM-141GB": (5.40, None),
     # GB200 and MI355X pricing not known yet; update once Crusoe publishes rates.
-    "B200-SXM-180GB": (7.25, None),
-    "L40S-48GB": (1.00, 0.50),
+    "B200-SXM-180GB": (8.50, None),
+    "B300-SXM-288GB": (9.90, None),
+    "L40S-48GB": (1.50, 0.50),
     "A40-PCIe-48GB": (0.90, 0.40),
     "MI300X-192GB": (3.45, 0.95),
 }
