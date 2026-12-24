@@ -29,6 +29,7 @@ def main():
             "massedcompute",
             "nebius",
             "oci",
+            "runcrate",
             "runpod",
             # The offline catalog for gpuhunt versions with the offline `runpod` provider
             "runpod-legacy",
@@ -126,6 +127,10 @@ def main():
                 region=os.getenv("OCI_CLI_REGION"),
             )
         )
+    elif args.provider == "runcrate":
+        from gpuhunt.providers.runcrate import RuncrateProvider
+
+        provider = RuncrateProvider.from_env()
     elif args.provider == "runpod":
         from gpuhunt.providers.runpod import RunpodProvider
 
