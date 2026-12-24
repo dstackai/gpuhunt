@@ -5,7 +5,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from gpuhunt._internal.models import AcceleratorVendor
+from gpuhunt._internal.models import AcceleratorVendor, CatalogItem
 from gpuhunt.providers.aws import (
     EC2_PRICING_URL,
     PRICING_DOWNLOAD_RETRIES,
@@ -77,6 +77,92 @@ class TestGetGpuMemoryGib:
     )
     def test_full_gpu_configuration(self, name, memory_mib, expected):
         assert _get_gpu_memory_gib(name, memory_mib) == expected
+
+
+class TestSpotOffers:
+    def test_spot_offer_has_lowest_zone_price_and_price_of_each_zone(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ):
+        client = _SpotPriceClient(
+            [
+                {
+                    "InstanceType": "g5.xlarge",
+                    "AvailabilityZoneId": "use1-az1",
+                    "SpotPrice": "0.6",
+                },
+                {
+                    "InstanceType": "g5.xlarge",
+                    "AvailabilityZoneId": "use1-az2",
+                    "SpotPrice": "0.4",
+                },
+            ]
+        )
+        monkeypatch.setattr("gpuhunt.providers.aws.boto3.client", lambda *args, **kwargs: client)
+        provider = AWSProvider(cache_path=str(tmp_path / "index.csv"))
+        on_demand = [_catalog_item("g5.xlarge", 1.006), _catalog_item("g5.2xlarge", 1.212)]
+
+        offers = provider._with_spot_offers(on_demand)
+
+        # g5.2xlarge has no spot price, so it gets no spot offer
+        assert offers[:2] == on_demand
+        assert [o.provider_data for o in on_demand] == [{}, {}]
+        (spot,) = offers[2:]
+        assert (spot.instance_name, spot.location, spot.spot) == ("g5.xlarge", "us-east-1", True)
+        assert spot.price == 0.4
+        assert spot.provider_data == {"zone_prices": {"use1-az1": 0.6, "use1-az2": 0.4}}
+        assert client.instance_types == {"g5.xlarge", "g5.2xlarge"}
+
+    def test_spot_offer_has_no_zone_prices_if_a_zone_id_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ):
+        client = _SpotPriceClient(
+            [
+                {
+                    "InstanceType": "g5.xlarge",
+                    "AvailabilityZoneId": "use1-az1",
+                    "SpotPrice": "0.6",
+                },
+                {"InstanceType": "g5.xlarge", "SpotPrice": "0.4"},
+            ]
+        )
+        monkeypatch.setattr("gpuhunt.providers.aws.boto3.client", lambda *args, **kwargs: client)
+        provider = AWSProvider(cache_path=str(tmp_path / "index.csv"))
+
+        offers = provider._with_spot_offers([_catalog_item("g5.xlarge", 1.006)])
+
+        assert offers[1].price == 0.4
+        assert offers[1].provider_data == {}
+
+
+class _SpotPriceClient:
+    def __init__(self, history: list[dict[str, str]]) -> None:
+        self._history = history
+        self.instance_types: set[str] = set()
+
+    def get_paginator(self, operation: str) -> "_SpotPriceClient":
+        assert operation == "describe_spot_price_history"
+        return self
+
+    def paginate(self, InstanceTypes: list[str], **kwargs: Any) -> list[dict[str, Any]]:
+        self.instance_types = set(InstanceTypes)
+        return [{"SpotPriceHistory": self._history[:1]}, {"SpotPriceHistory": self._history[1:]}]
+
+
+def _catalog_item(instance_name: str, price: float) -> CatalogItem:
+    return CatalogItem(
+        provider="aws",
+        instance_name=instance_name,
+        location="us-east-1",
+        price=price,
+        cpu=4,
+        memory=16.0,
+        gpu_count=1,
+        gpu_name="A10G",
+        gpu_memory=24.0,
+        gpu_vendor=AcceleratorVendor.NVIDIA,
+        spot=False,
+        disk_size=None,
+    )
 
 
 class TestDownloadPricingFile:
