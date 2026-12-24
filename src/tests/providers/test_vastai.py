@@ -103,6 +103,63 @@ class TestGet:
             ("2", "B300", 270.0),
         ]
 
+    def test_bounds_spot_price_by_min_bid(self, http_mock):
+        http_mock.post(
+            bundles_url,
+            json={"offers": [make_offer(disk_space=1000, dph_base=44, dph_total=45, min_bid=21)]},
+        )
+
+        offers = VastAIProvider().get(QueryFilter(min_disk_size=720, max_price=25, spot=True))
+
+        assert http_mock.call_count == 1
+        request = http_mock.last_request.json()
+        assert request["min_bid"] == {"lte": 25}
+        assert "dph_total" not in request
+        assert request["allocated_storage"] == 720
+        assert [(o.spot, o.price) for o in offers] == [(True, 21.1)]
+
+    def test_bounds_on_demand_price_by_dph_total(self, http_mock):
+        http_mock.post(
+            bundles_url,
+            json={"offers": [make_offer(disk_space=1000, dph_base=2, dph_total=2.1, min_bid=1)]},
+        )
+
+        offers = VastAIProvider().get(QueryFilter(min_disk_size=720, max_price=25, spot=False))
+
+        assert http_mock.call_count == 1
+        request = http_mock.last_request.json()
+        assert request["dph_total"] == {"lte": 25}
+        assert "min_bid" not in request
+        assert [(o.spot, o.price) for o in offers] == [(False, 2.1)]
+
+    def test_searches_spot_and_on_demand_separately(self, http_mock):
+        cheap = make_offer(id=1, score=10, dph_base=2, dph_total=2, min_bid=1)
+        spot_only = make_offer(id=2, score=20, dph_base=44, dph_total=44, min_bid=21)
+        http_mock.post(
+            bundles_url,
+            response_list=[
+                {"json": {"offers": [spot_only, cheap]}},
+                {"json": {"offers": [cheap]}},
+            ],
+        )
+
+        offers = VastAIProvider().get(QueryFilter(max_price=25))
+
+        assert http_mock.call_count == 2
+        assert [(o.instance_name, o.spot) for o in offers] == [
+            ("2", True),
+            ("1", True),
+            ("1", False),
+        ]
+
+    def test_searches_once_without_max_price(self, http_mock):
+        http_mock.post(bundles_url, json={"offers": [make_offer(min_bid=0.1)]})
+
+        offers = VastAIProvider().get(QueryFilter())
+
+        assert http_mock.call_count == 1
+        assert [o.spot for o in offers] == [True, False]
+
 
 def test_make_filters_defaults_to_datacenter_only():
     filters = VastAIProvider(community_cloud=False).make_filters(QueryFilter())
