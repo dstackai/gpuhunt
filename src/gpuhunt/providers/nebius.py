@@ -21,7 +21,7 @@ from nebius.api.nebius.compute.v1 import (
     Preset,
     ResourcesSpec,
 )
-from nebius.api.nebius.iam.v1 import (
+from nebius.api.nebius.iam.v2 import (
     ListProjectsRequest,
     ListTenantsRequest,
     ProjectServiceClient,
@@ -154,7 +154,7 @@ def get_sample_projects(sdk: SDK) -> dict[str, str]:
     )
     region_to_project_id = {}
     for project in projects.items:
-        region_to_project_id[project.status.region] = project.metadata.id
+        region_to_project_id[project.spec.region] = project.metadata.id
     return region_to_project_id
 
 
