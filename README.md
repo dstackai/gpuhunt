@@ -69,6 +69,7 @@ Its public plan locations can omit available VDM plans.
 * Crusoe
 * Daytona
 * DigitalOcean
+* EverXCloud (`EVERXCLOUD_API_KEY`)
 * GCP
 * Hot Aisle
 * JarvisLabs

@@ -17,6 +17,7 @@ ONLINE_PROVIDER_MODULES = [
     ("gpuhunt.providers.crusoe", "CrusoeProvider"),
     ("gpuhunt.providers.daytona", "DaytonaProvider"),
     ("gpuhunt.providers.digitalocean", "DigitalOceanProvider"),
+    ("gpuhunt.providers.everxcloud", "EverXCloudProvider"),
     ("gpuhunt.providers.hotaisle", "HotAisleProvider"),
     ("gpuhunt.providers.jarvislabs", "JarvisLabsProvider"),
     ("gpuhunt.providers.lium", "LiumProvider"),
