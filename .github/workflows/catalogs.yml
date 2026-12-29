@@ -362,6 +362,8 @@ jobs:
           uv tool install awscli
       - name: Collect catalog
         working-directory: src
+        env:
+          CLOUDRIFT_API_KEY: ${{ secrets.CLOUDRIFT_API_KEY }}
         run: uv run python -m gpuhunt cloudrift --output ../cloudrift.csv
       - name: Test catalog integrity
         env:

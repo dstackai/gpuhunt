@@ -17,6 +17,9 @@ CLOUDRIFT_API_VERSION = "2025-03-21"
 class CloudRiftProvider(OfflineProvider):
     NAME = "cloudrift"
 
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
     def get(
         self,
         query_filter: QueryFilter | None = None,
@@ -29,19 +32,24 @@ class CloudRiftProvider(OfflineProvider):
 
     def _get_instance_types(self) -> list[dict]:
         request_data = {"selector": {"ByServiceAndLocation": {"services": ["vm"]}}}
-        response_data = _make_request("instance-types/list", request_data)
+        response_data = _make_request("instance-types/list", request_data, self.api_key)
         if not isinstance(response_data, dict):
             raise ValueError(f"Unexpected instance-types/list response: {response_data!r}")
         return response_data["instance_types"]
 
 
 def _make_offers(instance: dict) -> list[CatalogItem]:
-    instance_gpu_brand = instance["brand_short"]
+    if not any(variant["nodes_per_dc"] for variant in instance["variants"]):
+        return []
+
+    instance_gpu_brand = instance["brand_short"] or ""
     gpu_info = next(
         (gpu_record for gpu_record in GPU_MAP if gpu_record[0] in instance_gpu_brand), None
     )
     if gpu_info is None:
-        logger.warning(f"Failed to find GPU name matching '{instance_gpu_brand}'")
+        logger.warning(
+            f"Failed to find GPU name matching '{instance_gpu_brand}' for {instance['name']}"
+        )
         return []
 
     _, dstack_gpu_name, gpu_vendor = gpu_info
@@ -78,7 +86,7 @@ GPU_MAP = [
 ]
 
 
-def _make_request(endpoint: str, request_data: dict) -> dict | str:
+def _make_request(endpoint: str, request_data: dict, api_key: str) -> dict | str:
     server = os.environ.get("CLOUDRIFT_SERVER_ADDRESS", CLOUDRIFT_SERVER_ADDRESS)
     with HTTPClient(timeout=15, follow_redirects=True) as client:
 
@@ -86,6 +94,7 @@ def _make_request(endpoint: str, request_data: dict) -> dict | str:
             response = client.post(
                 f"{server}/api/v1/{endpoint}",
                 json={"version": CLOUDRIFT_API_VERSION, "data": request_data},
+                headers={"X-API-Key": api_key},
             )
             response.raise_for_status()
             return response
