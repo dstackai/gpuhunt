@@ -43,7 +43,21 @@ class VastAIProvider(OnlineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        filters: dict[str, Any] = self.make_filters(query_filter or QueryFilter())
+        q = query_filter or QueryFilter()
+        if q.max_price is None or q.spot is not None:
+            return [item for _, item in self._search(q, q.spot)]
+        # Vast has no OR to bound the on-demand and spot prices in one search
+        found = self._search(q, spot=True) + self._search(q, spot=False)
+        for field, direction in reversed(self.order):
+            found.sort(key=lambda f: f[0][field], reverse=direction == "desc")
+        return [item for _, item in found]
+
+    def _search(self, q: QueryFilter, spot: bool | None) -> list[tuple[dict, CatalogItem]]:
+        """
+        Request offers and return them with their catalog items: only the spot or only the
+        on-demand ones, or both if `spot` is `None`.
+        """
+        filters: dict[str, Any] = self.make_filters(q, spot=bool(spot))
         if self.extra_filters:
             for key, constraints in self.extra_filters.items():
                 for op, value in constraints.items():
@@ -53,8 +67,7 @@ class VastAIProvider(OnlineProvider):
         resp.raise_for_status()
         data = resp.json()
 
-        min_disk_size = query_filter.min_disk_size if query_filter else None
-        offers: list[CatalogItem] = []
+        offers: list[tuple[dict, CatalogItem]] = []
         for offer in data["offers"]:
             cpu_cores = offer["cpu_cores"]
             # although this is not stated in the docs, the value can be None,
@@ -73,7 +86,7 @@ class VastAIProvider(OnlineProvider):
             if memory <= 0:
                 logger.warning("Offer %s has no memory, skipping", offer["id"])
                 continue
-            disk_size = min_disk_size or offer["disk_space"]
+            disk_size = q.min_disk_size or offer["disk_space"]
             if not self.satisfies_filters(offer, filters):
                 logger.warning("Offer %s does not satisfy filters", offer["id"])
                 continue
@@ -113,13 +126,13 @@ class VastAIProvider(OnlineProvider):
                 offer_variants.append(spot_offer)
 
             offer_variants.sort(key=lambda i: i.price)
-            offers.extend(offer_variants)
+            offers.extend((offer, i) for i in offer_variants if spot is None or i.spot == spot)
         return offers
 
-    def make_filters(self, q: QueryFilter) -> dict[str, Any]:
+    def make_filters(self, q: QueryFilter, spot: bool = False) -> dict[str, Any]:
         """
         Build the bundles request body: per-field operator constraints, plus the
-        `limit` and `order` query params.
+        `limit`, `order`, and `allocated_storage` query params.
         """
 
         filters: dict[str, Any] = defaultdict(dict)
@@ -150,12 +163,14 @@ class VastAIProvider(OnlineProvider):
             filters["gpu_ram"]["lte"] = q.max_gpu_memory * (1 + GPU_MEMORY_TOLERANCE) * 1024
         if q.min_disk_size is not None:
             filters["disk_space"]["gte"] = q.min_disk_size
+            # `dph_total` includes the cost of this much storage, 8 GB by default
+            filters["allocated_storage"] = q.min_disk_size
         if q.max_disk_size is not None:
             filters["disk_space"]["lte"] = q.max_disk_size
         if q.min_price is not None:
             filters["dph_total"]["gte"] = q.min_price
         if q.max_price is not None:
-            filters["dph_total"]["lte"] = q.max_price
+            filters["min_bid" if spot else "dph_total"]["lte"] = q.max_price
         # TODO(egor-s): add compute capability info for all GPUs
         if q.min_compute_capability is not None:
             filters["compute_cap"]["gte"] = compute_cap(q.min_compute_capability)
@@ -181,7 +196,7 @@ class VastAIProvider(OnlineProvider):
             if key not in offer:
                 continue
             if not isinstance(constraints, dict):
-                # `limit`/`order` are query params, not per-field constraints
+                # `limit`/`order`/`allocated_storage` are query params, not per-field constraints
                 continue
             for op, value in constraints.items():
                 if op == "lt" and offer[key] >= value:
