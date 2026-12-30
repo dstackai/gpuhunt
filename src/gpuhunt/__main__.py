@@ -57,7 +57,7 @@ def main():
     elif args.provider == "cloudrift":
         from gpuhunt.providers.cloudrift import CloudRiftProvider
 
-        provider = CloudRiftProvider(os.environ["CLOUDRIFT_API_KEY"])
+        provider = CloudRiftProvider()
     elif args.provider == "daytona":
         from gpuhunt.providers.daytona import DaytonaProvider
 
