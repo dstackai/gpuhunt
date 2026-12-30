@@ -1,24 +1,20 @@
 import logging
 import os
+import re
 
 import httpx2
 
-from gpuhunt import CatalogItem, QueryFilter
+from gpuhunt import AcceleratorVendor, CatalogItem, QueryFilter, find_accelerators
 from gpuhunt._internal.http import HTTPClient, retry
-from gpuhunt._internal.models import AcceleratorVendor
 from gpuhunt.providers.base import OfflineProvider
 
 logger = logging.getLogger(__name__)
 
 CLOUDRIFT_SERVER_ADDRESS = "https://api.cloudrift.ai"
-CLOUDRIFT_API_VERSION = "2025-03-21"
 
 
 class CloudRiftProvider(OfflineProvider):
     NAME = "cloudrift"
-
-    def __init__(self, api_key: str):
-        self.api_key = api_key
 
     def get(
         self,
@@ -26,82 +22,61 @@ class CloudRiftProvider(OfflineProvider):
         balance_resources: bool = True,
         apply_filter: bool = False,
     ) -> list[CatalogItem]:
-        instance_types = self._get_instance_types()
-        offers = [offer for instance in instance_types for offer in _make_offers(instance)]
-        return sorted(offers, key=lambda i: i.price)
-
-    def _get_instance_types(self) -> list[dict]:
-        request_data = {"selector": {"ByServiceAndLocation": {"services": ["vm"]}}}
-        response_data = _make_request("instance-types/list", request_data, self.api_key)
-        if not isinstance(response_data, dict):
-            raise ValueError(f"Unexpected instance-types/list response: {response_data!r}")
-        return response_data["instance_types"]
+        offers = _get_gpu_offers()
+        items = [item for offer in offers for item in _make_offers(offer)]
+        return sorted(items, key=lambda i: i.price)
 
 
-def _make_offers(instance: dict) -> list[CatalogItem]:
-    if not any(variant["nodes_per_dc"] for variant in instance["variants"]):
-        return []
-
-    instance_gpu_brand = instance["brand_short"] or ""
-    gpu_info = next(
-        (gpu_record for gpu_record in GPU_MAP if gpu_record[0] in instance_gpu_brand), None
-    )
-    if gpu_info is None:
-        logger.warning(
-            f"Failed to find GPU name matching '{instance_gpu_brand}' for {instance['name']}"
-        )
-        return []
-
-    _, dstack_gpu_name, gpu_vendor = gpu_info
-    instance_types = []
-    for variant in instance["variants"]:
-        for location, _count in variant["nodes_per_dc"].items():
-            raw = CatalogItem(
-                provider=CloudRiftProvider.NAME,
-                instance_name=variant["name"],
-                location=location,
-                spot=False,
-                price=variant["cost_per_hour"] / 100,
-                cpu=variant["cpu_count"],
-                memory=variant["dram"] / 1024**3,
-                disk_size=variant["disk"] / 1024**3,
-                gpu_count=variant["gpu_count"],
-                gpu_name=dstack_gpu_name,
-                gpu_memory=round(variant["vram"] / 1024**3),
-                gpu_vendor=gpu_vendor,
-            )
-            instance_types.append(raw)
-
-    return instance_types
-
-
-GPU_MAP = [
-    ("MI350X", "MI350X", AcceleratorVendor.AMD),
-    ("RTX 4090", "RTX4090", AcceleratorVendor.NVIDIA),
-    ("RTX 5090", "RTX5090", AcceleratorVendor.NVIDIA),
-    ("RTX PRO 6000", "RTXPRO6000", AcceleratorVendor.NVIDIA),
-    ("A100", "A100", AcceleratorVendor.NVIDIA),
-    ("L40S", "L40S", AcceleratorVendor.NVIDIA),
-    ("V100", "V100", AcceleratorVendor.NVIDIA),
-]
-
-
-def _make_request(endpoint: str, request_data: dict, api_key: str) -> dict | str:
-    server = os.environ.get("CLOUDRIFT_SERVER_ADDRESS", CLOUDRIFT_SERVER_ADDRESS)
+def _get_gpu_offers() -> list[dict]:
+    server = os.environ.get("CLOUDRIFT_SERVER_ADDRESS", CLOUDRIFT_SERVER_ADDRESS).rstrip("/")
     with HTTPClient(timeout=15, follow_redirects=True) as client:
 
-        def post() -> httpx2.Response:
-            response = client.post(
-                f"{server}/api/v1/{endpoint}",
-                json={"version": CLOUDRIFT_API_VERSION, "data": request_data},
-                headers={"X-API-Key": api_key},
-            )
-            response.raise_for_status()
-            return response
+        def get() -> httpx2.Response:
+            return client.get(f"{server}/public/gpu-offers.json").raise_for_status()
 
-        # instance-types/list is a read-only POST, so it is safe to retry.
-        response = retry(post, retries=2, backoff_factor=1)
-    response_json = response.json()
-    if isinstance(response_json, str):
-        return response_json
-    return response_json["data"]
+        response = retry(get, retries=2, backoff_factor=1)
+    data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("offers"), list):
+        raise ValueError("Unexpected CloudRift GPU offers response")
+    return data["offers"]
+
+
+def _make_offers(offer: dict) -> list[CatalogItem]:
+    # launchable_now covers all services. dstack checks live VM availability separately.
+    variants = [v for v in offer["variants"] if v["supports_vm"]]
+    if not variants:
+        return []
+
+    model = offer["gpu_model"]
+    # Drop manufacturer, form factor and capacity, keeping model suffixes such as NVL.
+    name = re.sub(
+        r"\b(AMD|Instinct|NVIDIA|GeForce|Tesla|SXM\d*|PCIe|\d+\s*GB)\b",
+        "",
+        model.replace("-", " "),
+        flags=re.IGNORECASE,
+    )
+    gpus = find_accelerators(
+        names=["".join(name.split())], vendors=[AcceleratorVendor.NVIDIA, AcceleratorVendor.AMD]
+    )
+    if not gpus:
+        logger.warning("Unknown CloudRift GPU model %r at %s", model, offer["datacenter"])
+        return []
+
+    gpu = gpus[0]
+    return [
+        CatalogItem(
+            provider=CloudRiftProvider.NAME,
+            instance_name=variant["name"],
+            location=offer["datacenter"],
+            spot=False,
+            price=variant["price_per_hour"],
+            cpu=variant["vcpu"],
+            memory=variant["ram_gb"],
+            disk_size=variant["disk_gb"],
+            gpu_count=variant["gpu_count"],
+            gpu_name=gpu.name,
+            gpu_memory=variant["vram_gb"],
+            gpu_vendor=gpu.vendor,
+        )
+        for variant in variants
+    ]
