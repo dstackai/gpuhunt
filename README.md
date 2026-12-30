@@ -76,6 +76,7 @@ Its public plan locations can omit available VDM plans.
 * Lium
 * MassedCompute (`MASSEDCOMPUTE_API_KEY`)
 * Nebius
+* NoctHost
 * OCI
 * Runpod
 * Seeweb

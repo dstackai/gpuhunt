@@ -28,6 +28,7 @@ def main():
             "lium",
             "massedcompute",
             "nebius",
+            "nocthost",
             "oci",
             "runpod",
             # The offline catalog for gpuhunt versions with the offline `runpod` provider
@@ -114,6 +115,10 @@ def main():
                 )
             )
         )
+    elif args.provider == "nocthost":
+        from gpuhunt.providers.nocthost import NoctHostProvider
+
+        provider = NoctHostProvider.from_env()
     elif args.provider == "oci":
         from gpuhunt.providers.oci import OCICredentials, OCIProvider
 
